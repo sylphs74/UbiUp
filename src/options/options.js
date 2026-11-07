@@ -340,12 +340,21 @@
         <div class="desc"><div class="name"></div><div class="param"></div></div>
         <button class="edit" title="編集" aria-label="編集">›</button>`;
       $('.g', li).textContent = U.gestureToArrows(b.g);
+      if (U.scopeOf(b) === 'link') {
+        li.classList.add('link-scope');
+        const tag = document.createElement('span');
+        tag.className = 'scope';
+        tag.textContent = a && a.target === 'image' ? '画像の上' : 'リンクの上';
+        $('.g', li).appendChild(tag);
+      }
       $('.name', li).textContent = a ? a.label : b.action;
-      $('.param', li).textContent = a && a.param ? (b.param || '（URL 未設定）') + (b.newTab ? '　［新しいタブ］' : '') : '';
+      $('.param', li).textContent = a && a.param ? (b.param || '（URL 未設定）') + OPEN_LABEL[b.open || 'current'] : '';
       li.addEventListener('click', () => openRecorder(i));
       ul.appendChild(li);
     }
   }
+
+  const OPEN_LABEL = { current: '', new: '　［新しいタブ］', bg: '　［バックグラウンド］' };
 
   // ------------------------------------------------------------ recorder dialog
   const dlg = $('#recorder');
@@ -354,7 +363,8 @@
 
   function recRender() {
     $('#rec-current').textContent = U.gestureToArrows(recG) || '—';
-    const conflict = S.bindings.findIndex((b, i) => b.g === recG && i !== recIndex);
+    const scope = U.scopeOf({ action: $('#rec-action').value });
+    const conflict = S.bindings.findIndex((b, i) => b.g === recG && i !== recIndex && U.scopeOf(b) === scope);
     const c = $('#rec-conflict');
     if (recG && conflict >= 0) {
       const a = U.ACTION_MAP[S.bindings[conflict].action];
@@ -367,19 +377,20 @@
     const act = U.ACTION_MAP[$('#rec-action').value];
     const needParam = !!(act && act.param);
     $('#rec-param-row').hidden = !needParam;
-    $('#rec-newtab-row').hidden = !needParam;
+    $('#rec-open-row').hidden = !needParam;
+    $('#rec-scope-note').hidden = scope !== 'link';
     $('#rec-ok').disabled = !recG;
     $('#rec-delete').hidden = recIndex < 0;
   }
 
   function openRecorder(index) {
     recIndex = index;
-    const b = index >= 0 ? S.bindings[index] : { g: '', action: 'back', param: '', newTab: false };
+    const b = index >= 0 ? S.bindings[index] : { g: '', action: 'back', param: '', open: 'current' };
     recG = b.g;
     $('#rec-title').textContent = index >= 0 ? 'ジェスチャーを編集' : 'ジェスチャーを登録';
     actionOptions($('#rec-action'), b.action);
     $('#rec-param').value = b.param || (b.action === 'search_selection' ? 'https://www.google.com/search?q=%s' : '');
-    $('#rec-newtab').checked = !!b.newTab;
+    $('#rec-open').value = b.open || 'current';
     $('#rec-hint').textContent = 'ここに指で描く';
     recRender();
     if (dlg.showModal) dlg.showModal();
@@ -414,8 +425,14 @@
       });
     });
     $('#rec-action').addEventListener('change', () => {
-      if ($('#rec-action').value === 'search_selection' && !$('#rec-param').value) {
+      const v = $('#rec-action').value;
+      if (v === 'search_selection' && !$('#rec-param').value) {
         $('#rec-param').value = 'https://www.google.com/search?q=%s';
+        $('#rec-open').value = 'new';
+      }
+      if (v === 'link_open_with' && !$('#rec-param').value) {
+        $('#rec-param').value = 'https://translate.google.com/translate?sl=auto&tl=ja&u=%l';
+        $('#rec-open').value = 'new';
       }
       recRender();
     });
@@ -426,9 +443,9 @@
         g: recG,
         action,
         param: U.ACTION_MAP[action].param ? $('#rec-param').value.trim() : '',
-        newTab: U.ACTION_MAP[action].param ? $('#rec-newtab').checked : false
+        open: U.ACTION_MAP[action].param ? $('#rec-open').value : 'current'
       };
-      if (entry.param && !U.isSafeUrl(entry.param.replace(/%[utsh%]/g, 'x'))) {
+      if (entry.param && !U.isSafeUrl(entry.param.replace(/%[utshlk%]/g, 'x'))) {
         toast('http(s) の URL を指定してください');
         return;
       }
@@ -437,7 +454,7 @@
       else list.push(entry);
       // 重複は今回の内容を優先
       const keep = recIndex >= 0 ? recIndex : list.length - 1;
-      list = list.filter((b, i) => i === keep || b.g !== entry.g);
+      list = list.filter((b, i) => i === keep || b.g !== entry.g || U.scopeOf(b) !== U.scopeOf(entry));
       S.bindings = list;
       closeRecorder();
       renderBindings();
@@ -464,7 +481,11 @@
       onEnd: (g) => {
         const b = U.findBinding(S, g);
         const a = b && U.ACTION_MAP[b.action];
-        $('#test-result').textContent = g ? `${U.gestureToArrows(g)}　${a ? a.label : '（未割り当て）'}` : 'ここに描いてください';
+        const lb = U.findBinding(S, g, { link: 'x', image: 'x' });
+        const la = lb && lb !== b && U.ACTION_MAP[lb.action];
+        $('#test-result').textContent = g
+          ? `${U.gestureToArrows(g)}　${a ? a.label : '（未割り当て）'}${la ? `／リンク上: ${la.label}` : ''}`
+          : 'ここに描いてください';
       }
     });
   }

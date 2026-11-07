@@ -51,14 +51,14 @@ test('設定の正規化：欠損補完と不正値の除去', () => {
   });
   assert.strictEqual(s.gesture.minStroke, 40);
   assert.strictEqual(s.gesture.longpressMs, U.DEFAULTS.gesture.longpressMs);
-  assert.deepStrictEqual(s.bindings, [{ g: 'L', action: 'back', param: '', newTab: false }]);
+  assert.deepStrictEqual(s.bindings, [{ g: 'L', action: 'back', param: '', open: 'current' }]);
   assert.strictEqual(s.font.scale, 120);
   assert.strictEqual(s.font.preset, U.DEFAULTS.font.preset);
   assert.deepStrictEqual(s.sites, {});
 });
 
 test('既定の割り当てに重複がない', () => {
-  const gs = U.DEFAULTS.bindings.map((b) => b.g);
+  const gs = U.DEFAULTS.bindings.map((b) => b.g + ':' + U.scopeOf(b));
   assert.strictEqual(new Set(gs).size, gs.length);
   for (const b of U.DEFAULTS.bindings) assert.ok(U.ACTION_MAP[b.action], b.action);
 });
@@ -146,4 +146,33 @@ test('長押し: 完全一致を優先し、無ければ長押しを除いた方
   assert.strictEqual(U.gestureToArrows('DHR'), '↓ 長押し →');
   // "HH" は不正
   assert.strictEqual(U.normalizeSettings({ bindings: [{ g: 'HH', action: 'back' }] }).bindings.length, 0);
+});
+
+test('リンク上の割り当て: 同じジェスチャーでも場所で使い分け', () => {
+  const s = U.normalizeSettings({});
+  assert.strictEqual(U.findBinding(s, 'D').action, 'scroll_bottom');
+  assert.strictEqual(U.findBinding(s, 'D', { link: 'https://a' }).action, 'link_bgtab');
+  assert.strictEqual(U.findBinding(s, 'HD', { link: 'https://a' }).action, 'link_bgtab');
+  assert.strictEqual(U.findBinding(s, 'U', { link: 'https://a' }).action, 'link_newtab');
+  // リンク用に割り当てが無いジェスチャーはリンク上でも通常どおり
+  assert.strictEqual(U.findBinding(s, 'L', { link: 'https://a' }).action, 'back');
+  // 画像用はリンクだけでは使われない
+  const t = U.normalizeSettings({ bindings: [{ g: 'R', action: 'image_newtab' }, { g: 'R', action: 'forward' }] });
+  assert.strictEqual(U.findBinding(t, 'R', { link: 'https://a' }).action, 'forward');
+  assert.strictEqual(U.findBinding(t, 'R', { image: 'https://a/i.png' }).action, 'image_newtab');
+});
+
+test('v1 設定からの移行: newTab → open、リンク用の既定を追加', () => {
+  const s = U.normalizeSettings({ version: 1, gesture: { menuOnLinks: true }, bindings: [{ g: 'RL', action: 'search_selection', newTab: true }] });
+  assert.strictEqual(s.bindings[0].open, 'new');
+  assert.ok(s.bindings.some((b) => b.g === 'D' && b.action === 'link_bgtab'));
+  assert.strictEqual(s.gesture.menuOnLinks, false);
+  assert.strictEqual(s.version, 2);
+  // 2 回目以降は重複しない
+  const again = U.normalizeSettings(s);
+  assert.strictEqual(again.bindings.filter((b) => b.action === 'link_bgtab').length, 1);
+});
+
+test('URL テンプレート: リンク', () => {
+  assert.strictEqual(U.expandTemplate('x?u=%l&k=%k', { link: 'https://a/b?c', linkText: 'リンク' }), 'x?u=https%3A%2F%2Fa%2Fb%3Fc&k=%E3%83%AA%E3%83%B3%E3%82%AF');
 });

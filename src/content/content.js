@@ -185,12 +185,49 @@
     if (!S.gesture.showHud || !ui.hud) return;
     clearTimeout(hudTimer);
     placeHud();
-    const b = U.findBinding(S, g);
+    const gctx = session ? session.ctx : null;
+    const b = U.findBinding(S, g, gctx);
     ui.hudArrows.textContent = U.gestureToArrows(g) || '・';
-    ui.hudLabel.textContent = g ? (b ? actionLabel(b) : /^H+$/.test(g) ? 'そのまま描けます' : '（未割り当て）') : '';
+    const where = gctx && gctx.link ? 'リンク: ' + shortHost(gctx.link) : gctx && gctx.image ? '画像' : '';
+    ui.hudLabel.textContent = g
+      ? (b ? actionLabel(b) : /^H+$/.test(g) ? (where ? where + '（そのまま描けます）' : 'そのまま描けます') : '（未割り当て）')
+      : where;
     ui.hud.classList.toggle('none', !b);
     ui.hud.style.display = 'block';
   }
+  function shortHost(u) {
+    try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; }
+  }
+
+  /** ジェスチャーを始めた位置のリンク・画像 */
+  function targetContext(el) {
+    const ctx = { link: '', linkText: '', image: '' };
+    if (!el || el.nodeType !== 1 || !el.closest) return ctx;
+    const a = el.closest('a[href], area[href]');
+    if (a) {
+      let href = a.href;
+      if (href && typeof href === 'object') {
+        try { href = new URL(href.baseVal, location.href).href; } catch (e) { href = ''; } // SVG の <a>
+      }
+      if (U.isSafeUrl(href)) {
+        ctx.link = href;
+        ctx.linkText = (a.innerText || a.textContent || '').trim().slice(0, 500);
+      }
+    }
+    let img = el.closest('img');
+    if (!img && /^(PICTURE|FIGURE|A)$/.test(el.tagName)) img = el.querySelector('img');
+    if (img) {
+      const src = img.currentSrc || img.src;
+      if (U.isSafeUrl(src)) ctx.image = src;
+    }
+    return ctx;
+  }
+  function contextAt(x, y) {
+    const list = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    const el = list.find((n) => n !== rootEl && n !== document.documentElement && !(rootEl && rootEl.contains(n)));
+    return targetContext(el);
+  }
+
   function hudMessage(text, ms) {
     ensureUI();
     clearTimeout(hudTimer);
@@ -226,12 +263,12 @@
   const rec = new U.Recognizer({});
   let session = null; // { source, moved }
 
-  function beginGesture(source, x, y) {
+  function beginGesture(source, x, y, ctx) {
     ensureUI();
     rec.minStroke = S.gesture.minStroke;
     rec.maxStrokes = S.gesture.maxStrokes;
     rec.start(x, y);
-    session = { source, moved: false, hx: x, hy: y };
+    session = { source, moved: false, hx: x, hy: y, ctx: ctx || { link: '', linkText: '', image: '' } };
     trailBegin(x, y);
     if (S.gesture.showHud) hudGesture('');
     armHold();
@@ -275,11 +312,12 @@
     clearTimeout(holdTimer);
     const g = rec.gesture;
     const moved = session.moved;
+    const gctx = session.ctx;
     session = null;
     trailEnd();
     document.documentElement.style.removeProperty('-webkit-user-select');
     if (execute && g) {
-      runGesture(g);
+      runGesture(g, gctx);
       hudFlash(800);
     } else if (execute && moved && rec.overflow) {
       hudMessage('ジェスチャーが長すぎます', 900);
@@ -320,12 +358,20 @@
     const t = e.touches[0];
     cancelTouch();
     touch = { id: t.identifier, x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, armed: false, timer: 0 };
+    const startEl = (e.composedPath && e.composedPath()[0]) || e.target;
+    // 入力欄の上では長押し（貼り付けメニュー等）を妨げない
+    if (startEl && startEl.closest && startEl.closest(EDITABLE)) {
+      touch.ctx = targetContext(null);
+      touch.direct = false;
+      return;
+    }
+    touch.ctx = targetContext(startEl);
     const v = vp();
     const sx = (t.clientX - v.x) * v.scale;
     const sw = v.w * v.scale;
     if (S.gesture.edge && (sx <= S.gesture.edgeWidth || sx >= sw - S.gesture.edgeWidth)) {
       touch.armed = true;
-      beginGesture('touch', t.clientX, t.clientY);
+      beginGesture('touch', t.clientX, t.clientY, touch.ctx);
       return;
     }
     // 指1本でそのまま描く: 横方向に動かし始めたらジェスチャー（判定は最初の touchmove で行う）
@@ -335,7 +381,7 @@
         if (!touch) return;
         touch.armed = true;
         buzz();
-        beginGesture('touch', touch.lx, touch.ly);
+        beginGesture('touch', touch.lx, touch.ly, touch.ctx);
         addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
         // 描き始めるまでの猶予。この間はブラウザの長押しより UbiUp を優先する
         if (S.gesture.drawWindowMs > 0) {
@@ -346,6 +392,7 @@
     }
   }
 
+  const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
   const DIRECT_DECIDE = 6; // この距離（画面 px）動いた時点で方向を判定
   const DIRECT_RATIO = 1.2; // 横 > 縦 × この比率なら横方向とみなす
   const NO_DIRECT_TAGS = /^(INPUT|TEXTAREA|SELECT|OPTION|VIDEO|AUDIO|CANVAS|IFRAME|EMBED|OBJECT)$/;
@@ -400,7 +447,7 @@
         if (Math.abs(dx) > Math.abs(dy) * DIRECT_RATIO) {
           clearTimeout(touch.timer);
           touch.armed = true;
-          beginGesture('touch', touch.x, touch.y);
+          beginGesture('touch', touch.x, touch.y, touch.ctx);
           if (e.cancelable) e.preventDefault();
           moveGesture(t.clientX, t.clientY);
           return;
@@ -700,7 +747,7 @@
       if (padPointer !== null) return;
       padPointer = e.pointerId;
       try { pad.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-      beginGesture('pad', e.clientX, e.clientY);
+      beginGesture('pad', e.clientX, e.clientY, contextAt(e.clientX, e.clientY));
     });
     pad.addEventListener('pointermove', (e) => {
       if (e.pointerId !== padPointer) return;
@@ -733,10 +780,10 @@
   window.addEventListener('resize', onViewport);
 
   // ---------------------------------------------------------------- actions
-  function runGesture(g) {
-    const b = U.findBinding(S, g);
+  function runGesture(g, gctx) {
+    const b = U.findBinding(S, g, gctx);
     if (!b || b.action === 'none') return;
-    runBinding(b);
+    runBinding(b, gctx);
   }
 
   function sendBg(msg) {
@@ -746,13 +793,19 @@
     }).catch(() => hudMessage('拡張機能との通信に失敗しました'));
   }
 
-  function openUrl(url, newTab) {
+  /** mode: 'current' | 'new' | 'bg'（バックグラウンドのタブ） */
+  function openUrl(url, mode) {
     if (!U.isSafeUrl(url)) {
       hudMessage('開けない URL です');
       return;
     }
-    if (newTab) sendBg({ type: 'open', url });
-    else location.href = url;
+    if (mode === 'new' || mode === 'bg') {
+      sendBg({ type: 'open', url, active: mode !== 'bg' }).then((res) => {
+        if (mode === 'bg' && res && res.ok && !res.message) hudMessage('バックグラウンドで開きました', 900);
+      });
+    } else {
+      location.href = url;
+    }
   }
 
   function copyText(text, done) {
@@ -832,14 +885,14 @@
         return;
       }
       const tpl = b.param || 'https://www.google.com/search?q=%s';
-      openUrl(U.expandTemplate(tpl, ctx(sel)), b.newTab);
+      openUrl(U.expandTemplate(tpl, ctx(sel)), b.open);
     },
     open_url: (b) => {
       if (!b.param) {
         hudMessage('URL が設定されていません');
         return;
       }
-      openUrl(U.expandTemplate(b.param, ctx()), b.newTab);
+      openUrl(U.expandTemplate(b.param, ctx()), b.open);
     },
     font_toggle: () => {
       const next = !fontActive();
@@ -856,6 +909,24 @@
       saveSite({ gesture: false });
       hudMessage('このサイトのジェスチャーを無効にしました（ポップアップで戻せます）', 2200);
     },
+    link_open: (b, g) => openUrl(g.link, 'current'),
+    link_newtab: (b, g) => openUrl(g.link, 'new'),
+    link_bgtab: (b, g) => openUrl(g.link, 'bg'),
+    link_open_with: (b, g) => {
+      if (!b.param) {
+        hudMessage('URL が設定されていません');
+        return;
+      }
+      openUrl(U.expandTemplate(b.param, Object.assign(ctx(), { link: g.link, linkText: g.linkText })), b.open);
+    },
+    link_copy: (b, g) => copyText(g.link, 'リンクの URL をコピーしました'),
+    link_copy_text: (b, g) => copyText(g.linkText || g.link, 'リンクの文字をコピーしました'),
+    link_share: (b, g) => {
+      if (navigator.share) navigator.share({ title: g.linkText || undefined, url: g.link }).catch(() => {});
+      else copyText(g.link, '共有に未対応のため URL をコピーしました');
+    },
+    image_newtab: (b, g) => openUrl(g.image, 'new'),
+    image_bgtab: (b, g) => openUrl(g.image, 'bg'),
     text_select: () => startSelectMode(),
     copy_selection: () => {
       const sel = String(window.getSelection ? window.getSelection() : '').trim();
@@ -884,16 +955,19 @@
     hudMessage(`文字サイズ ${next}%`, 900);
   }
 
-  function runBinding(b) {
+  function runBinding(b, gctx) {
     const def = U.ACTION_MAP[b.action];
     if (!def) return;
+    gctx = gctx || { link: '', linkText: '', image: '' };
+    if (def.target === 'link' && !gctx.link) return hudMessage('リンクの上で描いてください');
+    if (def.target === 'image' && !gctx.image) return hudMessage('画像の上で描いてください');
     if (def.where === 'bg') {
-      sendBg({ type: 'exec', action: b.action, param: b.param, newTab: b.newTab });
+      sendBg({ type: 'exec', action: b.action, param: b.param, open: b.open });
       return;
     }
     const fn = contentActions[b.action];
     if (fn) {
-      try { fn(b); } catch (e) { hudMessage('実行に失敗しました'); }
+      try { fn(b, gctx); } catch (e) { hudMessage('実行に失敗しました'); }
     }
   }
 

@@ -136,10 +136,17 @@ async function exec(action, tab, msg) {
     case 'open_options':
       await chrome.runtime.openOptionsPage();
       return null;
-    case 'open':
+    case 'open': {
       if (!U.isSafeUrl(msg.url)) return '開けない URL です';
-      await chrome.tabs.create({ url: msg.url, index: tab.index + 1, openerTabId: tab.id });
+      const props = { url: msg.url, active: msg.active !== false, index: tab.index + 1, openerTabId: tab.id };
+      try {
+        await chrome.tabs.create(props);
+      } catch (e) {
+        // openerTabId / index に未対応の環境向け
+        await chrome.tabs.create({ url: msg.url, active: props.active });
+      }
       return null;
+    }
     default:
       return '未対応のアクションです: ' + action;
   }

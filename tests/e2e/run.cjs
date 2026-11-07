@@ -37,6 +37,8 @@ const PAGE = (meta) => `<!doctype html><html><head><meta charset="utf-8">${meta}
 <div id="hs" style="overflow-x:auto;white-space:nowrap;width:300px;height:60px;background:#efe"><span style="display:inline-block;width:1400px">横スクロール領域 →→→</span></div>
 <div id="car" style="touch-action:pan-y;height:60px;background:#fee">カルーセル（touch-action: pan-y）</div>
 ${PARAS}
+<input id="inp" value="入力欄" style="font-size:20px;width:300px">
+<a id="imglink" href="/big.png"><img id="img" src="https://ubiup.test/img.png" width="200" height="80" style="background:#ccd" alt=""></a>
 <div id="dyn"></div>
 </body></html>`;
 
@@ -249,7 +251,8 @@ function path2(...segs) {
       await page.evaluate((st) => window.__setSettings(st), s);
       await sleep(100);
 
-      // リンク上では標準メニューを優先
+      // 「リンクや画像では長押しメニューを優先」ON のとき
+      await page.evaluate((st) => window.__setSettings(Object.assign({}, st, { gesture: Object.assign({}, st.gesture, { menuOnLinks: true, drawWindowMs: 1500 }) })), s);
       await page.evaluate(() => { window.scrollTo(0, 0); window.__sent.length = 0; });
       await sleep(300);
       const lb = await page.locator('#link').boundingBox();
@@ -262,7 +265,9 @@ function path2(...segs) {
       });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await sleep(300);
-      check('リンク上の長押しはブラウザ標準メニューを優先', linkPrevented === false, linkPrevented);
+      check('設定 ON: リンク上の長押しはブラウザ標準メニューを優先', linkPrevented === false, linkPrevented);
+      await page.evaluate((st) => window.__setSettings(st), s);
+      await sleep(100);
 
       // 長押し→（完全一致 HR を優先）
       await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; });
@@ -296,6 +301,83 @@ function path2(...segs) {
       await sleep(300);
       const mid = await page.evaluate(() => window.__sent.map((m) => m.action));
       check('描く途中で指を止める（↑ 長押し ←）', mid.includes('tab_new') && !mid.includes('tab_prev'), mid);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- リンクの上で描く
+    {
+      const { ctx, page, touch } = await newPage(browser);
+      const cdp = await ctx.newCDPSession(page);
+      const lb = await page.locator('#link').boundingBox();
+      const lx = lb.x + 80;
+      const ly = lb.y + lb.height / 2;
+      await touch.draw(path2([lx, ly], [lx, ly + 150]), { hold: 420, before: async () => page.screenshot({ path: path.join(OUT, 'gesture-link.png') }) });
+      await sleep(200);
+      let st = await page.evaluate(() => ({ sent: window.__sent, hash: location.hash }));
+      const bg = st.sent.find((m) => m.type === 'open');
+      check('リンク上で 長押し ↓ →「バックグラウンドで開く」（メニューなし）', bg && bg.active === false && /#clicked$/.test(bg.url) && st.hash === '', st);
+
+      await page.evaluate(() => { window.__sent.length = 0; window.scrollTo(0, 0); });
+      await sleep(200);
+      await touch.draw(path2([lx, ly], [lx, ly - 150]), { hold: 420 });
+      st = await page.evaluate(() => ({ sent: window.__sent, hash: location.hash }));
+      const fg = st.sent.find((m) => m.type === 'open');
+      check('リンク上で 長押し ↑ →「新しいタブで開く」', fg && fg.active === true && st.hash === '', st);
+
+      // 長押しの猶予中、リンクの長押しメニューは出さない（既定）
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await sleep(200);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: lx, y: ly }] });
+      await sleep(450);
+      const menu = await page.evaluate(() => {
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        document.getElementById('link').dispatchEvent(ev);
+        return ev.defaultPrevented;
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      check('リンクの長押しメニューを出さずにジェスチャー', menu === true, menu);
+
+      // リンク以外では ↓ は通常の割り当て（ページ末尾へ）
+      await page.evaluate(() => { window.__sent.length = 0; window.scrollTo(0, 0); });
+      await sleep(200);
+      await touch.draw(path2([200, 700], [200, 850]), { hold: 420 });
+      await sleep(900);
+      const y = await page.evaluate(() => ({ y: window.scrollY, sent: window.__sent.length }));
+      check('リンク以外の 長押し ↓ は「ページ末尾へ」', y.y > 1000 && y.sent === 0, y);
+
+      // 画像の上
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await page.evaluate(() => {
+        const cur = JSON.parse(JSON.stringify(window.__ubiupDebug.settings));
+        cur.bindings.push({ g: 'R', action: 'image_bgtab' });
+        return window.__setSettings(cur);
+      });
+      await page.locator('#img').scrollIntoViewIfNeeded();
+      await sleep(200);
+      const ib = await page.locator('#img').boundingBox();
+      await touch.draw(path2([ib.x + 20, ib.y + 40], [ib.x + 190, ib.y + 40]), { hold: 0 });
+      const img = await page.evaluate(() => window.__sent.find((m) => m.type === 'open'));
+      check('画像の上で → 「画像をバックグラウンドで開く」（なぞるだけ）', img && img.active === false && /img\.png$/.test(img.url), img);
+
+      // 入力欄の上では長押しジェスチャーにしない
+      await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; });
+      const inb = await page.locator('#inp').boundingBox();
+      await touch.draw(path2([inb.x + 40, inb.y + inb.height / 2], [inb.x + 40, inb.y + 150]), { hold: 420 });
+      const inp = await page.evaluate(() => window.__sent.length + window.__calls.length);
+      check('入力欄の上では長押しジェスチャーにしない', inp === 0, inp);
+
+      // ボタン → パッドでリンクの上に描く
+      await page.evaluate(() => { window.scrollTo(0, 0); window.__sent.length = 0; });
+      await sleep(300);
+      const fx = 412 - 16 - 24;
+      const fy = (await page.evaluate(() => window.innerHeight)) - 120 - 24;
+      await touch.draw([[fx, fy]], { hold: 60 });
+      await sleep(150);
+      const lb2 = await page.locator('#link').boundingBox();
+      await touch.draw(path2([lb2.x + 80, lb2.y + 20], [lb2.x + 80, lb2.y + 170]), { hold: 0 });
+      const pad = await page.evaluate(() => window.__sent.find((m) => m.type === 'open'));
+      check('パッドでもリンクの上で描けばリンク操作', pad && pad.active === false, pad);
       await ctx.close();
     }
 
@@ -509,7 +591,7 @@ function path2(...segs) {
       await page.goto('file://' + path.join(ROOT, 'src/options/options.html'));
       await page.waitForSelector('.binding');
       const count = await page.locator('.binding').count();
-      check('設定画面: 既定の割り当てを一覧表示', count === 15, count);
+      check('設定画面: 既定の割り当てを一覧表示', count === 18, count);
       await page.screenshot({ path: path.join(OUT, 'options-gestures.png'), fullPage: true });
 
       // 追加ダイアログで ↓← を描いて「ページを翻訳」を割り当て

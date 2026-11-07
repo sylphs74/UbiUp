@@ -8,7 +8,7 @@
 (function (root) {
   'use strict';
 
-  const VERSION = 1;
+  const VERSION = 2;
 
   /** 方向記号 → 表示用矢印 */
   const ARROWS = { U: '↑', D: '↓', L: '←', R: '→', H: '長押し' };
@@ -52,6 +52,17 @@
     { id: 'text_select', group: 'ページ', label: '文字選択モード（10秒間 長押しで文字選択）', where: 'content' },
     { id: 'open_url', group: 'ページ', label: '指定 URL を開く', where: 'content', param: 'url' },
 
+    // リンク・画像の上で始めたジェスチャーでだけ使われる（target）
+    { id: 'link_bgtab', group: 'リンク（リンクの上で描く）', label: 'リンクをバックグラウンドで開く', where: 'content', target: 'link' },
+    { id: 'link_newtab', group: 'リンク（リンクの上で描く）', label: 'リンクを新しいタブで開く', where: 'content', target: 'link' },
+    { id: 'link_open', group: 'リンク（リンクの上で描く）', label: 'リンクを現在のタブで開く', where: 'content', target: 'link' },
+    { id: 'link_open_with', group: 'リンク（リンクの上で描く）', label: 'リンクを指定 URL で開く', where: 'content', target: 'link', param: 'url' },
+    { id: 'link_copy', group: 'リンク（リンクの上で描く）', label: 'リンクの URL をコピー', where: 'content', target: 'link' },
+    { id: 'link_copy_text', group: 'リンク（リンクの上で描く）', label: 'リンクの文字をコピー', where: 'content', target: 'link' },
+    { id: 'link_share', group: 'リンク（リンクの上で描く）', label: 'リンクを共有', where: 'content', target: 'link' },
+    { id: 'image_newtab', group: 'リンク（リンクの上で描く）', label: '画像を新しいタブで開く', where: 'content', target: 'image' },
+    { id: 'image_bgtab', group: 'リンク（リンクの上で描く）', label: '画像をバックグラウンドで開く', where: 'content', target: 'image' },
+
     { id: 'font_toggle', group: 'フォント', label: 'カスタムフォントの切替（このサイト）', where: 'content' },
     { id: 'font_bigger', group: 'フォント', label: '文字を大きく（このサイト）', where: 'content' },
     { id: 'font_smaller', group: 'フォント', label: '文字を小さく（このサイト）', where: 'content' },
@@ -80,6 +91,15 @@
     { id: 'gf_klee', label: 'Klee One（Web）', family: '"Klee One",cursive', gf: 'Klee One' }
   ];
 
+  /** リンクの上で使う既定の割り当て（リンク以外の同じジェスチャーとは別扱い） */
+  const LINK_DEFAULTS = [
+    { g: 'D', action: 'link_bgtab' },
+    { g: 'U', action: 'link_newtab' },
+    { g: 'DU', action: 'link_copy' }
+  ];
+
+  const OPEN_MODES = ['current', 'new', 'bg'];
+
   const DEFAULTS = {
     version: VERSION,
     gesture: {
@@ -92,7 +112,7 @@
       longpressMs: 300,
       holdMs: 500, // 描いている途中で指を止めたときに「長押し」とみなす時間
       drawWindowMs: 1500, // 長押し後、描き始めるまでの猶予（0 = ブラウザの長押しまで）
-      menuOnLinks: true, // リンク・画像・入力欄の上ではブラウザ標準の長押しメニューを優先
+      menuOnLinks: false, // true: リンク・画像・入力欄の上ではブラウザ標準の長押しメニューを優先
       // 長押し始まりのジェスチャーがあるときの、文字の上での長押し
       //   text  = 押し続けたら標準の文字選択（短く押して離せば UbiUp）
       //   ubiup = 常に UbiUp（文字選択は「文字選択モード」で）
@@ -129,7 +149,8 @@
       { g: 'LD', action: 'font_toggle' },
       { g: 'RU', action: 'font_bigger' },
       { g: 'LU', action: 'font_smaller' },
-      { g: 'RL', action: 'search_selection', param: 'https://www.google.com/search?q=%s', newTab: true }
+      { g: 'RL', action: 'search_selection', param: 'https://www.google.com/search?q=%s', open: 'new' },
+      ...LINK_DEFAULTS
     ],
     font: {
       enabled: false,
@@ -178,7 +199,20 @@
     if (!Array.isArray(s.bindings)) s.bindings = clone(DEFAULTS.bindings);
     s.bindings = s.bindings
       .filter((b) => b && typeof b.g === 'string' && /^[UDLRH]+$/.test(b.g) && !/HH/.test(b.g) && ACTION_MAP[b.action])
-      .map((b) => ({ g: b.g, action: b.action, param: b.param || '', newTab: !!b.newTab }));
+      .map((b) => ({
+        g: b.g,
+        action: b.action,
+        param: b.param || '',
+        open: OPEN_MODES.includes(b.open) ? b.open : b.newTab ? 'new' : 'current'
+      }));
+    // v1 → v2: リンク操作の追加に合わせ、リンク上の長押しは UbiUp を優先し、リンク用の既定を追加
+    const from = stored && stored.version ? stored.version : VERSION; // version の無い設定（手書き等）は移行しない
+    if (stored && from < 2) {
+      s.gesture.menuOnLinks = false;
+      for (const d of LINK_DEFAULTS) {
+        if (!s.bindings.some((b) => b.g === d.g && scopeOf(b) === 'link')) s.bindings.push({ g: d.g, action: d.action, param: '', open: 'current' });
+      }
+    }
     if (!isPlainObject(s.sites)) s.sites = {};
     if (!Array.isArray(s.font.userFonts)) s.font.userFonts = [];
     s.font.userFonts = s.font.userFonts
@@ -189,17 +223,34 @@
     return s;
   }
 
+  /** 割り当ての適用範囲: 'link' = リンク・画像の上で描いたときだけ / 'any' = どこでも */
+  function scopeOf(b) {
+    const a = ACTION_MAP[b.action];
+    return a && a.target ? 'link' : 'any';
+  }
+  function usable(b, ctx) {
+    const a = ACTION_MAP[b.action];
+    if (!a || !a.target) return true;
+    return a.target === 'link' ? !!(ctx && ctx.link) : !!(ctx && ctx.image);
+  }
+
   /**
-   * 完全一致を優先し、無ければ「長押し」を除いた方向だけで探す
-   * （長押しで始めた ↓→ や、途中で指が止まった ↓→ も ↓→ として動くように）
+   * ジェスチャーに対応する割り当てを探す。
+   *   1. 完全一致 → 2. 「長押し」を除いた方向（長押しで始めた ↓→ も ↓→ として動く）
+   *   それぞれで、リンク・画像の上ならリンク用の割り当てを優先する
+   * @param ctx { link?: string, image?: string }  ジェスチャーを始めた位置の情報
    */
-  function findBinding(settings, g) {
+  function findBinding(settings, g, ctx) {
     if (!g) return null;
-    const exact = settings.bindings.find((b) => b.g === g);
-    if (exact) return exact;
+    const cands = [g];
     const dirs = g.replace(/H/g, '');
-    if (!dirs || dirs === g) return null;
-    return settings.bindings.find((b) => b.g === dirs) || null;
+    if (dirs && dirs !== g) cands.push(dirs);
+    for (const c of cands) {
+      const list = settings.bindings.filter((b) => b.g === c && usable(b, ctx));
+      const hit = list.find((b) => scopeOf(b) === 'link') || list[0];
+      if (hit) return hit;
+    }
+    return null;
   }
 
   /** 長押しで始まるジェスチャーが割り当てられているか */
@@ -286,16 +337,19 @@
 
   /**
    * URL テンプレート展開
-   *   %u = URL, %t = タイトル, %s = 選択文字列, %h = ホスト名, %%= %
+   *   %u = URL, %t = タイトル, %s = 選択文字列, %h = ホスト名,
+   *   %l = リンクの URL, %k = リンクの文字, %%= %
    */
   function expandTemplate(tpl, ctx) {
     const enc = (v) => encodeURIComponent(v || '');
-    return String(tpl || '').replace(/%([utsh%])/g, (m, k) => {
+    return String(tpl || '').replace(/%([utshlk%])/g, (m, k) => {
       switch (k) {
         case 'u': return enc(ctx.url);
         case 't': return enc(ctx.title);
         case 's': return enc(ctx.selection);
         case 'h': return enc(ctx.host);
+        case 'l': return enc(ctx.link);
+        case 'k': return enc(ctx.linkText);
         default: return '%';
       }
     });
@@ -427,6 +481,8 @@
     clone,
     normalizeSettings,
     findBinding,
+    scopeOf,
+    OPEN_MODES,
     hasHoldStart,
     gestureToArrows,
     Recognizer,

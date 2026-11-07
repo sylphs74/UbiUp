@@ -28,6 +28,7 @@ const CJK = ['/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc', '/usr/sh
 const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CSP テスト</title></head><body>
 <p id="p1" style="font-family: Georgia, serif">本文テキスト WWWWiiii</p>
+<p><a id="lk" href="https://strict.test/linked" style="display:block;padding:30px 0;font-size:22px">リンク先へ</a></p>
 ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
 </body></html>`;
 
@@ -170,6 +171,29 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     await sleep(1200);
     const reopened = await sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url));
     check('↓← で閉じたタブを開き直す', reopened.includes('https://strict.test/a'), reopened);
+
+    // リンクの上で 長押し ↓ → バックグラウンドのタブで開く（実際のタブ）
+    {
+      const p3 = await ctx.newPage();
+      await p3.goto('https://strict.test/d');
+      await sleep(500);
+      const box = await p3.locator('#lk').boundingBox();
+      const c3 = await ctx.newCDPSession(p3);
+      const x = box.x + 60;
+      const y0 = box.y + box.height / 2;
+      await c3.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] });
+      await sleep(420);
+      for (let i = 1; i <= 10; i++) {
+        await c3.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y0 + i * 15 }] });
+        await sleep(12);
+      }
+      await c3.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(1000);
+      const tabs = await sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => ({ url: t.url || t.pendingUrl, active: t.active })));
+      const linked = tabs.find((t) => /linked$/.test(t.url));
+      const self = tabs.find((t) => /strict\.test\/d$/.test(t.url));
+      check('リンク上で 長押し ↓ でバックグラウンドのタブに開く（元のタブはそのまま）', linked && !linked.active && self && self.active, tabs);
+    }
 
     // ---------------------------------------------------------------- 削除
     await opt.bringToFront();

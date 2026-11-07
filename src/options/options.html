@@ -30,7 +30,7 @@
           <input type="checkbox" class="switch" data-path="gesture.enabled">
         </label>
       </div>
-      <p class="note">ジェスチャーをタップすると描き直せます。同じジェスチャーは1つの機能にしか割り当てられません。</p>
+      <p class="note">ジェスチャーをタップすると描き直せます。同じジェスチャーは、リンクの上用（青）とそれ以外用に1つずつ割り当てられます。</p>
       <ul class="bindings" id="bindings"></ul>
       <button class="btn primary wide" id="add-binding">＋ ジェスチャーを追加</button>
       <button class="btn ghost wide" id="reset-bindings">割り当てを初期状態に戻す</button>
@@ -250,8 +250,10 @@
           <tr><td><code>%t</code></td><td>ページのタイトル</td></tr>
           <tr><td><code>%s</code></td><td>選択中の文字列</td></tr>
           <tr><td><code>%h</code></td><td>ホスト名</td></tr>
+          <tr><td><code>%l</code></td><td>リンクの URL（「リンクを指定 URL で開く」）</td></tr>
+          <tr><td><code>%k</code></td><td>リンクの文字</td></tr>
         </table>
-        <p class="note">例: <code>https://www.google.com/search?q=%s</code></p>
+        <p class="note">例: <code>https://www.google.com/search?q=%s</code><br>リンクを翻訳して開く: <code>https://translate.google.com/translate?sl=auto&amp;tl=ja&amp;u=%l</code></p>
       </div>
     </section>
   </main>
@@ -283,10 +285,15 @@
         <span>URL</span>
         <input type="text" id="rec-param" placeholder="https://example.com/?q=%s" autocapitalize="off" spellcheck="false">
       </label>
-      <label class="row switch-row" id="rec-newtab-row">
-        <span>新しいタブで開く</span>
-        <input type="checkbox" class="switch" id="rec-newtab">
+      <label class="row" id="rec-open-row">
+        <span>開き方</span>
+        <select id="rec-open">
+          <option value="current">現在のタブ</option>
+          <option value="new">新しいタブ</option>
+          <option value="bg">バックグラウンドのタブ</option>
+        </select>
       </label>
+      <p class="note" id="rec-scope-note" hidden>リンク（画像）の上で描いたときだけ使われます。リンク以外の場所での同じジェスチャーとは別に割り当てられます。</p>
       <div class="rec-actions">
         <button type="button" class="btn ghost" id="rec-delete">削除</button>
         <span class="spacer"></span>
