@@ -144,13 +144,15 @@
     ctx.lineWidth = S.gesture.trailWidth / v.scale;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    // 開始位置のリング（長押しで武装されたことを示す）
-    ctx.save();
-    ctx.beginPath();
-    ctx.lineWidth = 2 / v.scale;
-    ctx.arc(x, y, 18 / v.scale, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
+    // 開始位置のリング（ジェスチャーが始まったことを示す）
+    if (S.gesture.startFeedback === 'show') {
+      ctx.save();
+      ctx.beginPath();
+      ctx.lineWidth = 2 / v.scale;
+      ctx.arc(x, y, 18 / v.scale, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
     ctx.beginPath();
     ctx.moveTo(x, y);
     trailLast = { x, y };
@@ -183,6 +185,8 @@
   }
   function hudGesture(g) {
     if (!S.gesture.showHud || !ui.hud) return;
+    // 開始の通知を表示しない設定では、方向が出るまで（長押しのみの間）表示しない
+    if (S.gesture.startFeedback !== 'show' && /^H*$/.test(g || '')) return;
     clearTimeout(hudTimer);
     placeHud();
     const gctx = session ? session.ctx : null;
@@ -253,9 +257,9 @@
     return a ? a.label : b.action;
   }
 
-  function buzz() {
-    if (S.gesture.vibrate && navigator.vibrate) {
-      try { navigator.vibrate(12); } catch (e) { /* ignore */ }
+  function buzz(force) {
+    if ((force || S.gesture.vibrate) && navigator.vibrate) {
+      try { navigator.vibrate(force ? 20 : 12); } catch (e) { /* ignore */ }
     }
   }
 
@@ -271,6 +275,7 @@
     session = { source, moved: false, hx: x, hy: y, ctx: ctx || { link: '', linkText: '', image: '' } };
     trailBegin(x, y);
     if (S.gesture.showHud) hudGesture('');
+    if (S.gesture.startFeedback === 'vibrate') buzz(true);
     armHold();
   }
   /** 指を止めたまま holdMs 経過したら「長押し」を追加 */
@@ -380,7 +385,7 @@
       touch.timer = setTimeout(() => {
         if (!touch) return;
         touch.armed = true;
-        buzz();
+        if (S.gesture.startFeedback === 'show') buzz();
         beginGesture('touch', touch.lx, touch.ly, touch.ctx);
         addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
         // 描き始めるまでの猶予。この間はブラウザの長押しより UbiUp を優先する
@@ -1257,5 +1262,12 @@
   }));
 
   // テスト用フック
-  window.__ubiupDebug = { get settings() { return S; }, runBinding, hudMessage, endSelectMode };
+  window.__ubiupDebug = {
+    get settings() { return S; },
+    runBinding,
+    hudMessage,
+    endSelectMode,
+    hudVisible: () => !!(ui.hud && ui.hud.style.display === 'block'),
+    hudText: () => (ui.hud ? ui.hud.textContent : '')
+  };
 })();

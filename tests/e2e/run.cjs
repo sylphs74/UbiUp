@@ -304,6 +304,34 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- ジェスチャー開始の通知
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      for (const mode of ['show', 'vibrate', 'none']) {
+        const s = U.clone(U.DEFAULTS);
+        s.gesture.startFeedback = mode;
+        const { ctx, page } = await newPage(browser, { settings: s });
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] });
+        await sleep(450);
+        const atStart = await page.evaluate(() => ({ hud: window.__ubiupDebug.hudVisible(), vib: window.__vib.slice() }));
+        for (let i = 1; i <= 10; i++) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: 600 + i * 15 }] });
+          await sleep(12);
+        }
+        const afterStroke = await page.evaluate(() => ({ hud: window.__ubiupDebug.hudVisible(), text: window.__ubiupDebug.hudText() }));
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(200);
+        const ok = mode === 'show'
+          ? atStart.hud && atStart.vib.length > 0
+          : mode === 'vibrate'
+            ? !atStart.hud && atStart.vib.includes(20)
+            : !atStart.hud && atStart.vib.length === 0;
+        check(`開始の通知「${mode}」: 開始時の表示=${atStart.hud} 振動=${JSON.stringify(atStart.vib)}、描くと表示`, ok && afterStroke.hud && /↓/.test(afterStroke.text), { atStart, afterStroke });
+        await ctx.close();
+      }
+    }
+
     // ---------------------------------------------------------------- リンクの上で描く
     {
       const { ctx, page, touch } = await newPage(browser);

@@ -34,6 +34,8 @@
   };
   window.__store = store;
   window.__setSettings = (s) => window.chrome.storage.local.set({ settings: s });
+  window.__vib = [];
+  navigator.vibrate = (ms) => { window.__vib.push(ms); return true; };
   // ナビゲーション系はスタブ化して呼び出しを記録
   history.back = () => window.__calls.push('back');
   history.forward = () => window.__calls.push('forward');

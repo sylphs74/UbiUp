@@ -126,6 +126,7 @@
       trailColor: '#ff6a00',
       trailWidth: 6,
       showHud: true,
+      startFeedback: 'show', // ジェスチャー開始の通知: show = リングと表示 / vibrate = 振動のみ / none = なし
       vibrate: true,
       // ボタン
       fabCorner: 'br', // br / bl / tr / tl
