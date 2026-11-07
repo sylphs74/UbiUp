@@ -60,6 +60,14 @@
           <span>途中の長押しの時間<small>描いている途中で指を止めたとき「長押し」とみなすまで</small></span>
           <span class="range"><input type="range" min="300" max="1200" step="50" data-path="gesture.holdMs"><output data-for="gesture.holdMs" data-unit=" ms"></output></span>
         </label>
+        <label class="row">
+          <span>文字の上での長押し<small>長押しで始まるジェスチャーを登録しているときの動き</small></span>
+          <select data-path="gesture.holdPriority">
+            <option value="text">押し続けたら文字選択</option>
+            <option value="ubiup">常にジェスチャー</option>
+          </select>
+        </label>
+        <p class="note hold-help">「押し続けたら文字選択」では、文字の上で長押しして<b>すぐ離す・描く</b>とジェスチャー、<b>そのまま押し続ける</b>と通常の文字選択になります。余白や画像の上では常にジェスチャーです。押し続ける時間は Android の「長押しの時間」（ユーザー補助）の設定に従います。<br>「常にジェスチャー」でも、「文字選択モード」を割り当てたジェスチャーの後 10 秒間は長押しで文字を選択できます。</p>
         <label class="row switch-row">
           <span>リンクや画像では長押しメニューを優先<small>長押しで始まるジェスチャーを登録しているとき、リンク・画像・入力欄の上ではブラウザ標準のメニューを出します</small></span>
           <input type="checkbox" class="switch" data-path="gesture.menuOnLinks">
@@ -262,7 +270,7 @@
       </div>
       <p class="note rec-tip">描く前や途中で指を止めて待つと「長押し」が入ります（ボタンでも追加できます）。</p>
       <div class="rec-conflict" id="rec-conflict"></div>
-      <div class="note" id="rec-holdnote" hidden>長押しで始まるジェスチャーがあると、リンク・画像・入力欄以外の場所では、ブラウザ標準の長押しメニュー（文字の選択など）より UbiUp が優先されます。</div>
+      <div class="note" id="rec-holdnote" hidden>長押しで始まるジェスチャーを登録すると、余白などでの長押しは UbiUp が優先されます。文字の上では、押し続ければ通常どおり文字を選択できます（設定 → 操作方法で変更可）。</div>
       <label class="row">
         <span>機能</span>
         <select id="rec-action"></select>

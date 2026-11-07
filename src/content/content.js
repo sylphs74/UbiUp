@@ -234,7 +234,6 @@
     session = { source, moved: false, hx: x, hy: y };
     trailBegin(x, y);
     if (S.gesture.showHud) hudGesture('');
-    document.documentElement.style.setProperty('-webkit-user-select', 'none', 'important');
     armHold();
   }
   /** 指を止めたまま holdMs 経過したら「長押し」を追加 */
@@ -255,7 +254,11 @@
     if (!session) return;
     const v = vp();
     const changed = rec.move(x, y, v.scale);
-    if (rec.travel > 8) session.moved = true;
+    if (rec.travel > 8 && !session.moved) {
+      session.moved = true;
+      // 描き始めたら文字選択を止める（動かすまでは標準の長押し選択を妨げない）
+      document.documentElement.style.setProperty('-webkit-user-select', 'none', 'important');
+    }
     if (Math.hypot(x - session.hx, y - session.hy) * v.scale > 6) {
       session.hx = x;
       session.hy = y;
@@ -308,6 +311,8 @@
   function onTouchStart(e) {
     if (!ready || !gestureActive() || session && session.source !== 'touch') return;
     if (inOurUI(e)) return;
+    // 文字選択モード中は UbiUp のタッチ操作を一時停止
+    if (Date.now() < selectModeUntil) return;
     if (e.touches.length !== 1) {
       cancelTouch();
       return;
@@ -427,6 +432,66 @@
     if (armed && session && session.source === 'touch') endGesture(false);
   }
 
+  /** 指の位置に選択できる文字があるか（文字の上で押し続けたら標準の文字選択を優先するため） */
+  function isOverText(x, y) {
+    let r = null;
+    try {
+      if (document.caretRangeFromPoint) r = document.caretRangeFromPoint(x, y);
+      else if (document.caretPositionFromPoint) {
+        const p = document.caretPositionFromPoint(x, y);
+        if (p) r = { startContainer: p.offsetNode, startOffset: p.offset };
+      }
+    } catch (e) { return false; }
+    if (!r || !r.startContainer || r.startContainer.nodeType !== 3) return false;
+    const node = r.startContainer;
+    const text = node.nodeValue || '';
+    const parent = node.parentElement;
+    if (!parent || !text.trim()) return false;
+    if (getComputedStyle(parent).userSelect === 'none') return false;
+    const range = document.createRange();
+    for (const o of [r.startOffset - 1, r.startOffset]) {
+      if (o < 0 || o >= text.length || /\s/.test(text[o])) continue;
+      range.setStart(node, o);
+      range.setEnd(node, o + 1);
+      for (const rc of range.getClientRects()) {
+        if (x >= rc.left - 3 && x <= rc.right + 3 && y >= rc.top - 3 && y <= rc.bottom + 3) return true;
+      }
+    }
+    return false;
+  }
+  function hasSelection() {
+    const sel = window.getSelection && window.getSelection();
+    return !!(sel && !sel.isCollapsed && String(sel).trim());
+  }
+
+  // 「文字選択モード」: 一定時間 UbiUp のタッチ操作を止め、標準の長押し選択を使えるようにする
+  //   10 秒以内に選択しなければ終了。選択した場合は選択を解除するまで続く
+  let selectModeUntil = 0;
+  let selectModeTimer = 0;
+  let selectModeSeen = false;
+  function onSelectModeChange() {
+    if (hasSelection()) {
+      selectModeSeen = true;
+      selectModeUntil = Infinity;
+    } else if (selectModeSeen) {
+      endSelectMode();
+    }
+  }
+  function startSelectMode() {
+    endSelectMode();
+    selectModeUntil = Date.now() + 10000;
+    selectModeSeen = false;
+    hudMessage('文字選択モード：長押しで文字を選択できます', 1800);
+    document.addEventListener('selectionchange', onSelectModeChange);
+    selectModeTimer = setTimeout(() => { if (!selectModeSeen) endSelectMode(); }, 10000);
+  }
+  function endSelectMode() {
+    selectModeUntil = 0;
+    selectModeSeen = false;
+    clearTimeout(selectModeTimer);
+    document.removeEventListener('selectionchange', onSelectModeChange);
+  }
+
   const MENU_TARGET = 'a[href], img, video, audio, input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
   function onContextMenu(e) {
@@ -439,7 +504,8 @@
     //  長押しで始まるジェスチャーが割り当て済みなら UbiUp を優先（リンク・画像などの上は設定に従う）
     const t = e.target && e.target.closest ? e.target : null;
     const onMenuTarget = t && t.closest(MENU_TARGET);
-    if (U.hasHoldStart(S) && !(S.gesture.menuOnLinks && onMenuTarget)) {
+    const keepSelect = S.gesture.holdPriority === 'text' && (isOverText(touch.lx, touch.ly) || hasSelection());
+    if (U.hasHoldStart(S) && !(S.gesture.menuOnLinks && onMenuTarget) && !keepSelect) {
       e.preventDefault();
       return;
     }
@@ -741,6 +807,7 @@
       saveSite({ gesture: false });
       hudMessage('このサイトのジェスチャーを無効にしました（ポップアップで戻せます）', 2200);
     },
+    text_select: () => startSelectMode(),
     fab_toggle: () => {
       const visible = site().fab !== false;
       saveSite({ fab: visible ? false : undefined });
@@ -1062,5 +1129,5 @@
   }));
 
   // テスト用フック
-  window.__ubiupDebug = { get settings() { return S; }, runBinding, hudMessage };
+  window.__ubiupDebug = { get settings() { return S; }, runBinding, hudMessage, endSelectMode };
 })();

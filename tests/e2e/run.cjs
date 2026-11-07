@@ -143,19 +143,72 @@ function path2(...segs) {
       await page.evaluate(() => window.scrollTo(0, 1500));
       await sleep(200);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 500 }] });
-      await sleep(450);
-      // ブラウザ標準の長押しメニュー（contextmenu）は UbiUp が抑止する
-      const prevented = await page.evaluate(() => {
-        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-        document.elementFromPoint(200, 500).dispatchEvent(ev);
-        return ev.defaultPrevented;
-      });
+      await sleep(380);
       await page.screenshot({ path: path.join(OUT, 'gesture-hold.png') });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       await sleep(900);
       const y = await page.evaluate(() => window.scrollY);
-      check('長押しだけで「ページ先頭へ」', y < 50, y);
-      check('長押しジェスチャー登録時は本文上の長押しメニューを抑止', prevented === true, prevented);
+      check('長押しだけ（すぐ離す）で「ページ先頭へ」', y < 50, y);
+
+      // 長押しを続けてブラウザの長押し（contextmenu）が来たとき
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await sleep(300);
+      const pos = await page.evaluate(() => {
+        const p = document.getElementById('p1');
+        const r = document.createRange();
+        r.setStart(p.firstChild, 1);
+        r.setEnd(p.firstChild, 2);
+        const g = r.getBoundingClientRect();
+        const pr = p.getBoundingClientRect();
+        return { tx: g.left + g.width / 2, ty: g.top + g.height / 2, bx: pr.right - 20, by: pr.top + pr.height / 2 };
+      });
+      async function holdAndMenu(x, yy) {
+        await page.evaluate(() => { window.__calls.length = 0; window.__sent.length = 0; window.scrollTo(0, 0); });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: yy }] });
+        await sleep(420);
+        const r = await page.evaluate(([px, py]) => {
+          const us = getComputedStyle(document.documentElement).webkitUserSelect;
+          const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: px, clientY: py });
+          document.elementFromPoint(px, py).dispatchEvent(ev);
+          return { prevented: ev.defaultPrevented, userSelect: us };
+        }, [x, yy]);
+        await sleep(100);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(700);
+        r.y = await page.evaluate(() => window.scrollY);
+        return r;
+      }
+      await page.evaluate(() => window.scrollTo(0, 300));
+      const onText = await holdAndMenu(pos.tx, pos.ty);
+      check('文字の上で押し続けると標準の文字選択（UbiUp は取り消し）', onText.prevented === false && onText.userSelect !== 'none', onText);
+      const onBlank = await holdAndMenu(pos.bx, pos.by);
+      check('余白で押し続けると UbiUp（長押しメニューを抑止）', onBlank.prevented === true, onBlank);
+
+      // 常にジェスチャー
+      await page.evaluate((st) => window.__setSettings(Object.assign({}, st, { gesture: Object.assign({}, st.gesture, { holdPriority: 'ubiup' }) })), s);
+      await sleep(100);
+      const ub = await holdAndMenu(pos.tx, pos.ty);
+      check('「常にジェスチャー」では文字の上でも UbiUp', ub.prevented === true, ub);
+
+      // 文字選択モード → 次の長押しは標準の文字選択
+      await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'text_select' }));
+      const sm = await holdAndMenu(pos.tx, pos.ty);
+      const armed = await page.evaluate(() => window.__calls.length + window.__sent.length);
+      check('文字選択モード中は長押しで文字選択', sm.prevented === false && armed === 0, sm);
+      // 選択して解除するとモード終了
+      await page.evaluate(() => {
+        const r = document.createRange();
+        r.selectNodeContents(document.getElementById('p1'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      });
+      await sleep(100);
+      await page.evaluate(() => getSelection().removeAllRanges());
+      await sleep(100);
+      await touch.draw(path2([300, 520], [100, 520]), { hold: 0 });
+      check('選択を解除すると文字選択モードが終わる', (await page.evaluate(() => window.__calls)).includes('back'));
+      await page.evaluate((st) => window.__setSettings(st), s);
+      await sleep(100);
 
       // リンク上では標準メニューを優先
       await page.evaluate(() => { window.scrollTo(0, 0); window.__sent.length = 0; });
