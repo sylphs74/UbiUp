@@ -47,6 +47,11 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" --clobber
-          else
-            gh release create "$TAG" "$ZIP" --title "UbiUp $TAG" --generate-notes
+            exit 0
           fi
+          args=(--title "UbiUp $TAG")
+          # v0.1.0-beta.1 のように "-" を含むタグはプレリリース
+          [[ "$TAG" == *-* ]] && args+=(--prerelease)
+          notes=".github/release-notes/$TAG.md"
+          if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
+          gh release create "$TAG" "$ZIP" "${args[@]}"
