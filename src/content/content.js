@@ -1,0 +1,953 @@
+/*
+ * UbiUp content script
+ *   - タッチジェスチャー（ボタン / 長押し / 画面端）
+ *   - 軌跡・HUD 表示
+ *   - ページ側アクションの実行
+ *   - フォント / 文字サイズ / 簡易ダークモードの適用
+ */
+(() => {
+  'use strict';
+  if (window.top !== window) return;
+  if (window.__ubiupLoaded) return;
+  window.__ubiupLoaded = true;
+
+  const U = globalThis.UbiUp;
+  const HOST_TAG = 'ubiup-root';
+  const KEY = 'settings';
+  const host = location.hostname || location.protocol;
+
+  let S = U.normalizeSettings({});
+  let ready = false;
+
+  // ---------------------------------------------------------------- settings
+  const site = () => S.sites[host] || {};
+  const gestureActive = () => S.gesture.enabled && site().gesture !== false;
+  const fabVisible = () => gestureActive() && S.gesture.fab && site().fab !== false;
+  const fontActive = () => (site().font !== undefined ? site().font : S.font.enabled);
+  const effectiveScale = () => {
+    const s = site();
+    if (s.scale) return s.scale;
+    return fontActive() ? S.font.scale : 100;
+  };
+
+  async function loadSettings() {
+    try {
+      const r = await chrome.storage.local.get(KEY);
+      S = U.normalizeSettings(r[KEY]);
+    } catch (e) {
+      S = U.normalizeSettings({});
+    }
+  }
+
+  async function saveSettings(mutate) {
+    const r = await chrome.storage.local.get(KEY);
+    const st = U.normalizeSettings(r[KEY]);
+    mutate(st);
+    S = st;
+    applyAll();
+    await chrome.storage.local.set({ [KEY]: st });
+  }
+
+  function saveSite(patch) {
+    return saveSettings((st) => {
+      const cur = Object.assign({}, st.sites[host] || {}, patch);
+      for (const k of Object.keys(cur)) if (cur[k] === undefined || cur[k] === null) delete cur[k];
+      if (Object.keys(cur).length) st.sites[host] = cur;
+      else delete st.sites[host];
+    });
+  }
+
+  // ---------------------------------------------------------------- viewport
+  function vp() {
+    const v = window.visualViewport;
+    if (v) return { x: v.offsetLeft, y: v.offsetTop, w: v.width, h: v.height, scale: v.scale || 1 };
+    return { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight, scale: 1 };
+  }
+
+  // ---------------------------------------------------------------- UI (shadow DOM)
+  let rootEl = null;
+  let shadow = null;
+  const ui = {};
+
+  const UI_CSS = `
+    :host { all: initial; position: fixed !important; left: 0 !important; top: 0 !important;
+            width: 0 !important; height: 0 !important; z-index: 2147483647 !important;
+            display: block !important; }
+    @media print { :host { display: none !important; } }
+    * { box-sizing: border-box; }
+    canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
+    .hud { position: fixed; transform: translateX(-50%); pointer-events: none; display: none;
+           background: rgba(20,20,24,.86); color: #fff; border-radius: 12px; padding: .45em .9em;
+           font: 600 16px/1.35 system-ui, -apple-system, "Noto Sans JP", sans-serif; white-space: nowrap;
+           box-shadow: 0 4px 18px rgba(0,0,0,.3); text-align: center; letter-spacing: 0; }
+    .hud .arrows { font-size: 1.35em; letter-spacing: .08em; display: block; }
+    .hud .label { font-size: .85em; opacity: .9; display: block; }
+    .hud.none .label { opacity: .6; }
+    .fab { position: fixed; border-radius: 50%; display: none; touch-action: none; user-select: none;
+           -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
+           background: #1f2430; box-shadow: 0 3px 10px rgba(0,0,0,.35); border: 2px solid rgba(255,255,255,.75);
+           align-items: center; justify-content: center; }
+    .fab svg { width: 58%; height: 58%; pointer-events: none; }
+    .fab.moving { outline: 3px dashed #ff6a00; outline-offset: 3px; opacity: 1 !important; }
+    .pad { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: none; touch-action: none;
+           background: rgba(10,12,20,.18); -webkit-tap-highlight-color: transparent; }
+    .pad .hint { position: fixed; transform: translateX(-50%); pointer-events: none; color: #fff;
+           background: rgba(20,20,24,.7); border-radius: 999px; padding: .35em 1em;
+           font: 500 14px/1.4 system-ui, "Noto Sans JP", sans-serif; white-space: nowrap; }
+  `;
+
+  const FAB_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 17 L5 7 L12 7"/><path d="M9.5 4.5 L12 7 L9.5 9.5"/><path d="M12 17 L19 17"/><path d="M16.5 14.5 L19 17 L16.5 19.5"/></svg>`;
+
+  function ensureUI() {
+    if (rootEl && rootEl.isConnected) return;
+    if (!rootEl) {
+      rootEl = document.createElement(HOST_TAG);
+      shadow = rootEl.attachShadow({ mode: 'closed' });
+      shadow.innerHTML = `<style>${UI_CSS}</style>
+        <canvas></canvas>
+        <div class="pad"><div class="hint">ジェスチャーを描いてください（タップで閉じる）</div></div>
+        <div class="hud"><span class="arrows"></span><span class="label"></span></div>
+        <div class="fab" role="button" aria-label="UbiUp ジェスチャー">${FAB_SVG}</div>`;
+      ui.canvas = shadow.querySelector('canvas');
+      ui.ctx = ui.canvas.getContext('2d');
+      ui.hud = shadow.querySelector('.hud');
+      ui.hudArrows = shadow.querySelector('.hud .arrows');
+      ui.hudLabel = shadow.querySelector('.hud .label');
+      ui.fab = shadow.querySelector('.fab');
+      ui.pad = shadow.querySelector('.pad');
+      ui.padHint = shadow.querySelector('.pad .hint');
+      bindFab();
+      bindPad();
+    }
+    (document.documentElement || document).appendChild(rootEl);
+  }
+
+  // ---------------------------------------------------------------- trail
+  let trailRatio = 1;
+  function trailBegin(x, y) {
+    if (!S.gesture.showTrail) return;
+    const c = ui.canvas;
+    c.style.display = 'block';
+    const r = c.getBoundingClientRect();
+    const v = vp();
+    trailRatio = Math.min(3, Math.max(1, (window.devicePixelRatio || 1) * v.scale));
+    c.width = Math.max(1, Math.round(r.width * trailRatio));
+    c.height = Math.max(1, Math.round(r.height * trailRatio));
+    const ctx = ui.ctx;
+    ctx.setTransform(trailRatio, 0, 0, trailRatio, 0, 0);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = S.gesture.trailColor;
+    ctx.globalAlpha = 0.85;
+    ctx.lineWidth = S.gesture.trailWidth / v.scale;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    // 開始位置のリング（長押しで武装されたことを示す）
+    ctx.save();
+    ctx.beginPath();
+    ctx.lineWidth = 2 / v.scale;
+    ctx.arc(x, y, 18 / v.scale, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    trailLast = { x, y };
+  }
+  let trailLast = null;
+  function trailMove(x, y) {
+    if (!S.gesture.showTrail || !trailLast) return;
+    const ctx = ui.ctx;
+    ctx.beginPath();
+    ctx.moveTo(trailLast.x, trailLast.y);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+    trailLast = { x, y };
+  }
+  function trailEnd() {
+    trailLast = null;
+    if (!ui.canvas) return;
+    ui.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ui.ctx.clearRect(0, 0, ui.canvas.width, ui.canvas.height);
+    ui.canvas.style.display = 'none';
+  }
+
+  // ---------------------------------------------------------------- HUD
+  let hudTimer = 0;
+  function placeHud() {
+    const v = vp();
+    ui.hud.style.left = v.x + v.w / 2 + 'px';
+    ui.hud.style.top = v.y + 56 / v.scale + 'px';
+    ui.hud.style.fontSize = 16 / v.scale + 'px';
+  }
+  function hudGesture(g) {
+    if (!S.gesture.showHud || !ui.hud) return;
+    clearTimeout(hudTimer);
+    placeHud();
+    const b = U.findBinding(S, g);
+    ui.hudArrows.textContent = U.gestureToArrows(g) || '・';
+    ui.hudLabel.textContent = g ? (b ? actionLabel(b) : '（未割り当て）') : '';
+    ui.hud.classList.toggle('none', !b);
+    ui.hud.style.display = 'block';
+  }
+  function hudMessage(text, ms) {
+    ensureUI();
+    clearTimeout(hudTimer);
+    placeHud();
+    ui.hudArrows.textContent = '';
+    ui.hudArrows.style.display = 'none';
+    ui.hudLabel.textContent = text;
+    ui.hud.classList.remove('none');
+    ui.hud.style.display = 'block';
+    hudTimer = setTimeout(hudHide, ms || 1200);
+  }
+  function hudFlash(ms) {
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(hudHide, ms || 700);
+  }
+  function hudHide() {
+    if (!ui.hud) return;
+    ui.hud.style.display = 'none';
+    ui.hudArrows.style.display = '';
+  }
+  function actionLabel(b) {
+    const a = U.ACTION_MAP[b.action];
+    return a ? a.label : b.action;
+  }
+
+  function buzz() {
+    if (S.gesture.vibrate && navigator.vibrate) {
+      try { navigator.vibrate(12); } catch (e) { /* ignore */ }
+    }
+  }
+
+  // ---------------------------------------------------------------- gesture session
+  const rec = new U.Recognizer({});
+  let session = null; // { source, moved }
+
+  function beginGesture(source, x, y) {
+    ensureUI();
+    rec.minStroke = S.gesture.minStroke;
+    rec.maxStrokes = S.gesture.maxStrokes;
+    rec.start(x, y);
+    session = { source, moved: false };
+    trailBegin(x, y);
+    if (S.gesture.showHud) hudGesture('');
+    document.documentElement.style.setProperty('-webkit-user-select', 'none', 'important');
+  }
+  function moveGesture(x, y) {
+    if (!session) return;
+    const v = vp();
+    const changed = rec.move(x, y, v.scale);
+    if (rec.travel > 8) session.moved = true;
+    trailMove(x, y);
+    if (changed) {
+      hudGesture(rec.gesture);
+      buzz();
+    }
+  }
+  function endGesture(execute) {
+    if (!session) return '';
+    const g = rec.gesture;
+    const moved = session.moved;
+    session = null;
+    trailEnd();
+    document.documentElement.style.removeProperty('-webkit-user-select');
+    if (execute && g) {
+      runGesture(g);
+      hudFlash(800);
+    } else if (execute && moved && rec.overflow) {
+      hudMessage('ジェスチャーが長すぎます', 900);
+    } else {
+      hudHide();
+    }
+    return moved ? g || '?' : '';
+  }
+
+  // 直後の click を 1 回だけ握りつぶす（ジェスチャー終了時のリンク誤タップ防止）
+  function swallowNextClick() {
+    const kill = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+    };
+    window.addEventListener('click', kill, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener('click', kill, { capture: true }), 450);
+  }
+
+  // ---------------------------------------------------------------- page touch (long press / edge)
+  let touch = null; // { id, x, y, armed, timer }
+  const SLOP = 10; // 画面 px
+
+  function inOurUI(e) {
+    return rootEl && e.composedPath && e.composedPath().includes(rootEl);
+  }
+
+  function onTouchStart(e) {
+    if (!ready || !gestureActive() || session && session.source !== 'touch') return;
+    if (inOurUI(e)) return;
+    if (e.touches.length !== 1) {
+      cancelTouch();
+      return;
+    }
+    const t = e.touches[0];
+    cancelTouch();
+    touch = { id: t.identifier, x: t.clientX, y: t.clientY, lx: t.clientX, ly: t.clientY, armed: false, timer: 0 };
+    const v = vp();
+    const sx = (t.clientX - v.x) * v.scale;
+    const sw = v.w * v.scale;
+    if (S.gesture.edge && (sx <= S.gesture.edgeWidth || sx >= sw - S.gesture.edgeWidth)) {
+      touch.armed = true;
+      beginGesture('touch', t.clientX, t.clientY);
+      return;
+    }
+    if (S.gesture.longpress) {
+      touch.timer = setTimeout(() => {
+        if (!touch) return;
+        touch.armed = true;
+        buzz();
+        beginGesture('touch', touch.lx, touch.ly);
+      }, S.gesture.longpressMs);
+    }
+  }
+
+  function findTouch(list) {
+    if (!touch) return null;
+    for (const t of list) if (t.identifier === touch.id) return t;
+    return null;
+  }
+
+  function onTouchMove(e) {
+    if (!touch) return;
+    if (e.touches.length > 1) {
+      cancelTouch();
+      return;
+    }
+    const t = findTouch(e.changedTouches);
+    if (!t) return;
+    touch.lx = t.clientX;
+    touch.ly = t.clientY;
+    if (!touch.armed) {
+      const v = vp();
+      if (Math.hypot(t.clientX - touch.x, t.clientY - touch.y) * v.scale > SLOP) cancelTouch();
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    moveGesture(t.clientX, t.clientY);
+  }
+
+  function onTouchEnd(e) {
+    if (!touch) return;
+    const t = findTouch(e.changedTouches);
+    if (!t) return;
+    clearTimeout(touch.timer);
+    const armed = touch.armed;
+    touch = null;
+    if (!armed) return;
+    const moved = session && session.moved;
+    if (moved) {
+      if (e.cancelable) e.preventDefault();
+      swallowNextClick();
+    }
+    endGesture(true);
+  }
+
+  function cancelTouch() {
+    if (!touch) return;
+    clearTimeout(touch.timer);
+    const armed = touch.armed;
+    touch = null;
+    if (armed && session && session.source === 'touch') endGesture(false);
+  }
+
+  function onContextMenu(e) {
+    if (!touch || !touch.armed) return;
+    if (session && session.moved) {
+      e.preventDefault();
+    } else {
+      // 動かさずに長押しを続けた → ブラウザ標準の長押しメニューを優先
+      cancelTouch();
+    }
+  }
+
+  window.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
+  window.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
+  window.addEventListener('touchend', onTouchEnd, { capture: true, passive: false });
+  window.addEventListener('touchcancel', cancelTouch, { capture: true, passive: true });
+  window.addEventListener('contextmenu', onContextMenu, { capture: true });
+  window.addEventListener('selectstart', (e) => { if (session && session.moved) e.preventDefault(); }, true);
+
+  // ---------------------------------------------------------------- floating button
+  let fabState = null; // { id, x, y, mode: 'press'|'gesture'|'move', timer }
+
+  function placeFab() {
+    if (!ui.fab) return;
+    if (!fabVisible() || padOpen) {
+      ui.fab.style.display = 'none';
+      return;
+    }
+    const v = vp();
+    const g = S.gesture;
+    const size = g.fabSize / v.scale;
+    const ox = g.fabX / v.scale;
+    const oy = g.fabY / v.scale;
+    const left = g.fabCorner.includes('l') ? v.x + ox : v.x + v.w - ox - size;
+    const top = g.fabCorner.includes('t') ? v.y + oy : v.y + v.h - oy - size;
+    Object.assign(ui.fab.style, {
+      display: 'flex',
+      width: size + 'px',
+      height: size + 'px',
+      left: left + 'px',
+      top: top + 'px',
+      opacity: String(g.fabOpacity),
+      borderWidth: 2 / v.scale + 'px'
+    });
+  }
+
+  function bindFab() {
+    const fab = ui.fab;
+    fab.addEventListener('pointerdown', (e) => {
+      if (fabState) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { fab.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      fabState = { id: e.pointerId, x: e.clientX, y: e.clientY, mode: 'press', timer: 0 };
+      fabState.timer = setTimeout(() => {
+        if (!fabState || fabState.mode !== 'press') return;
+        fabState.mode = 'move';
+        fab.classList.add('moving');
+        buzz();
+        hudMessage('ドラッグしてボタンを移動', 1500);
+      }, 650);
+    });
+    fab.addEventListener('pointermove', (e) => {
+      if (!fabState || e.pointerId !== fabState.id) return;
+      e.preventDefault();
+      const v = vp();
+      if (fabState.mode === 'press') {
+        if (Math.hypot(e.clientX - fabState.x, e.clientY - fabState.y) * v.scale > SLOP) {
+          clearTimeout(fabState.timer);
+          fabState.mode = 'gesture';
+          beginGesture('fab', fabState.x, fabState.y);
+          moveGesture(e.clientX, e.clientY);
+        }
+      } else if (fabState.mode === 'gesture') {
+        moveGesture(e.clientX, e.clientY);
+      } else if (fabState.mode === 'move') {
+        const size = S.gesture.fabSize / v.scale;
+        fab.style.left = e.clientX - size / 2 + 'px';
+        fab.style.top = e.clientY - size / 2 + 'px';
+      }
+    });
+    const finish = (e, cancelled) => {
+      if (!fabState || e.pointerId !== fabState.id) return;
+      clearTimeout(fabState.timer);
+      const st = fabState;
+      fabState = null;
+      fab.classList.remove('moving');
+      if (st.mode === 'gesture') {
+        endGesture(!cancelled);
+      } else if (st.mode === 'press' && !cancelled) {
+        openPad();
+      } else if (st.mode === 'move' && !cancelled) {
+        saveFabPosition(e.clientX, e.clientY);
+      } else {
+        placeFab();
+      }
+    };
+    fab.addEventListener('pointerup', (e) => finish(e, false));
+    fab.addEventListener('pointercancel', (e) => finish(e, true));
+    fab.addEventListener('contextmenu', (e) => e.preventDefault());
+    fab.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); });
+  }
+
+  function saveFabPosition(cx, cy) {
+    const v = vp();
+    const sx = (cx - v.x) * v.scale;
+    const sy = (cy - v.y) * v.scale;
+    const W = v.w * v.scale;
+    const H = v.h * v.scale;
+    const half = S.gesture.fabSize / 2;
+    const horiz = sx < W / 2 ? 'l' : 'r';
+    const vert = sy < H / 2 ? 't' : 'b';
+    const fabX = Math.round(Math.max(0, horiz === 'l' ? sx - half : W - sx - half));
+    const fabY = Math.round(Math.max(0, vert === 't' ? sy - half : H - sy - half));
+    saveSettings((st) => {
+      st.gesture.fabCorner = vert + horiz;
+      st.gesture.fabX = fabX;
+      st.gesture.fabY = fabY;
+    });
+  }
+
+  // ---------------------------------------------------------------- gesture pad (tap the button)
+  let padOpen = false;
+  let padPointer = null;
+
+  function openPad() {
+    ensureUI();
+    padOpen = true;
+    const v = vp();
+    ui.padHint.style.left = v.x + v.w / 2 + 'px';
+    ui.padHint.style.top = v.y + v.h - 90 / v.scale + 'px';
+    ui.padHint.style.fontSize = 14 / v.scale + 'px';
+    ui.pad.style.display = 'block';
+    placeFab();
+  }
+  function closePad() {
+    padOpen = false;
+    padPointer = null;
+    if (ui.pad) ui.pad.style.display = 'none';
+    placeFab();
+  }
+
+  function bindPad() {
+    const pad = ui.pad;
+    pad.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (padPointer !== null) return;
+      padPointer = e.pointerId;
+      try { pad.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      beginGesture('pad', e.clientX, e.clientY);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== padPointer) return;
+      e.preventDefault();
+      moveGesture(e.clientX, e.clientY);
+    });
+    const up = (e, cancelled) => {
+      if (e.pointerId !== padPointer) return;
+      padPointer = null;
+      closePad();
+      endGesture(!cancelled);
+    };
+    pad.addEventListener('pointerup', (e) => up(e, false));
+    pad.addEventListener('pointercancel', (e) => up(e, true));
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  let vpRaf = 0;
+  const onViewport = () => {
+    if (vpRaf) return;
+    vpRaf = requestAnimationFrame(() => {
+      vpRaf = 0;
+      placeFab();
+    });
+  };
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewport);
+    window.visualViewport.addEventListener('scroll', onViewport);
+  }
+  window.addEventListener('resize', onViewport);
+
+  // ---------------------------------------------------------------- actions
+  function runGesture(g) {
+    const b = U.findBinding(S, g);
+    if (!b || b.action === 'none') return;
+    runBinding(b);
+  }
+
+  function sendBg(msg) {
+    return chrome.runtime.sendMessage(msg).then((res) => {
+      if (res && res.message) hudMessage(res.message);
+      return res;
+    }).catch(() => hudMessage('拡張機能との通信に失敗しました'));
+  }
+
+  function openUrl(url, newTab) {
+    if (!U.isSafeUrl(url)) {
+      hudMessage('開けない URL です');
+      return;
+    }
+    if (newTab) sendBg({ type: 'open', url });
+    else location.href = url;
+  }
+
+  function copyText(text, done) {
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.documentElement.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      ta.remove();
+      hudMessage(ok ? done : 'コピーできませんでした');
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(() => hudMessage(done), fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function scrollTarget() {
+    return document.scrollingElement || document.documentElement;
+  }
+
+  function parentUrl() {
+    const u = new URL(location.href);
+    u.hash = '';
+    if (u.search) {
+      u.search = '';
+      return u.href;
+    }
+    let p = u.pathname;
+    if (p === '/' || p === '') return null;
+    p = p.endsWith('/') ? p.replace(/[^/]+\/$/, '') : p.replace(/[^/]*$/, '');
+    u.pathname = p || '/';
+    return u.href;
+  }
+
+  const contentActions = {
+    back: () => history.back(),
+    forward: () => history.forward(),
+    reload: () => location.reload(),
+    stop: () => { window.stop(); hudMessage('読み込みを中止しました'); },
+    go_up: () => {
+      const u = parentUrl();
+      if (u) location.href = u;
+      else hudMessage('これ以上、上の階層はありません');
+    },
+    scroll_top: () => scrollTarget().scrollTo({ top: 0, behavior: 'smooth' }),
+    scroll_bottom: () => scrollTarget().scrollTo({ top: scrollTarget().scrollHeight, behavior: 'smooth' }),
+    page_up: () => window.scrollBy({ top: -vp().h * 0.85, behavior: 'smooth' }),
+    page_down: () => window.scrollBy({ top: vp().h * 0.85, behavior: 'smooth' }),
+    copy_url: () => copyText(location.href, 'URL をコピーしました'),
+    copy_title_url: () => copyText(`${document.title}\n${location.href}`, 'タイトルと URL をコピーしました'),
+    share: () => {
+      if (navigator.share) {
+        navigator.share({ title: document.title, url: location.href }).catch(() => {});
+      } else {
+        copyText(location.href, '共有に未対応のため URL をコピーしました');
+      }
+    },
+    fullscreen: () => {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      else document.documentElement.requestFullscreen().catch(() => hudMessage('全画面にできませんでした'));
+    },
+    dark_toggle: () => saveSite({ dark: site().dark ? undefined : true }),
+    translate: () => {
+      const tl = (navigator.language || 'ja').split('-')[0];
+      openUrl(`https://translate.google.com/translate?sl=auto&tl=${tl}&u=${encodeURIComponent(location.href)}`, false);
+    },
+    search_selection: (b) => {
+      const sel = String(window.getSelection ? window.getSelection() : '').trim();
+      if (!sel) {
+        hudMessage('文字列が選択されていません');
+        return;
+      }
+      const tpl = b.param || 'https://www.google.com/search?q=%s';
+      openUrl(U.expandTemplate(tpl, ctx(sel)), b.newTab);
+    },
+    open_url: (b) => {
+      if (!b.param) {
+        hudMessage('URL が設定されていません');
+        return;
+      }
+      openUrl(U.expandTemplate(b.param, ctx()), b.newTab);
+    },
+    font_toggle: () => {
+      const next = !fontActive();
+      saveSite({ font: next === S.font.enabled ? undefined : next });
+      hudMessage(next ? 'カスタムフォント: ON' : 'カスタムフォント: OFF', 900);
+    },
+    font_bigger: () => stepScale(10),
+    font_smaller: () => stepScale(-10),
+    font_reset: () => {
+      saveSite({ scale: undefined });
+      hudMessage('文字サイズを戻しました', 900);
+    },
+    gesture_site_off: () => {
+      saveSite({ gesture: false });
+      hudMessage('このサイトのジェスチャーを無効にしました（ポップアップで戻せます）', 2200);
+    },
+    fab_toggle: () => {
+      const visible = site().fab !== false;
+      saveSite({ fab: visible ? false : undefined });
+      if (visible) hudMessage('ボタンを隠しました（ポップアップで戻せます）', 1800);
+    }
+  };
+
+  function ctx(selection) {
+    return {
+      url: location.href,
+      title: document.title,
+      host: location.hostname,
+      selection: selection !== undefined ? selection : String(window.getSelection ? window.getSelection() : '')
+    };
+  }
+
+  function stepScale(delta) {
+    const next = Math.max(50, Math.min(300, effectiveScale() + delta));
+    saveSite({ scale: next === 100 && !fontActive() ? undefined : next });
+    hudMessage(`文字サイズ ${next}%`, 900);
+  }
+
+  function runBinding(b) {
+    const def = U.ACTION_MAP[b.action];
+    if (!def) return;
+    if (def.where === 'bg') {
+      sendBg({ type: 'exec', action: b.action, param: b.param, newTab: b.newTab });
+      return;
+    }
+    const fn = contentActions[b.action];
+    if (fn) {
+      try { fn(b); } catch (e) { hudMessage('実行に失敗しました'); }
+    }
+  }
+
+  // ---------------------------------------------------------------- font
+  const FONT_STYLE_ID = 'ubiup-font-style';
+  const DARK_STYLE_ID = 'ubiup-dark-style';
+  const WEBFONT_ID = 'ubiup-webfont';
+
+  function styleTag(id) {
+    let el = document.getElementById(id);
+    if (!el) {
+      el = document.createElement('style');
+      el.id = id;
+      (document.head || document.documentElement).appendChild(el);
+    }
+    return el;
+  }
+  function removeTag(id) {
+    const el = document.getElementById(id);
+    if (el) el.remove();
+  }
+
+  function buildFontCss() {
+    const f = S.font;
+    const parts = [];
+    const not = ['svg', 'svg *', 'math', 'math *', HOST_TAG];
+    if (f.keepIcons) {
+      not.push('[class*="icon" i]', '[class*="glyph" i]', '[class*="material-symbols"]', '.material-icons',
+        '.fa', '.fas', '.far', '.fab', '.fal', '.fad', '[class^="fa-"]', '[class*=" fa-"]', '[class*="emoji" i]', '[data-icon]');
+    }
+    if (f.excludeCode) not.push('pre', 'pre *', 'code', 'code *', 'kbd', 'kbd *', 'samp', 'samp *', 'tt', 'var');
+    const sel = `html body *:not(${not.join(', ')})`;
+    const fam = U.fontFamilyOf(f);
+    if (fam) parts.push(`${sel} { font-family: ${fam} !important; }`);
+    if (f.lineHeight > 0) parts.push(`${sel} { line-height: ${f.lineHeight} !important; }`);
+    if (f.letterSpacing) parts.push(`${sel} { letter-spacing: ${f.letterSpacing / 100}em !important; }`);
+    return parts.join('\n');
+  }
+
+  function applyFontFace() {
+    const active = fontActive();
+    if (active) {
+      const css = buildFontCss();
+      if (css) styleTag(FONT_STYLE_ID).textContent = css;
+      else removeTag(FONT_STYLE_ID);
+      const gf = U.webFontOf(S.font);
+      const link = document.getElementById(WEBFONT_ID);
+      if (gf) {
+        const href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(gf).replace(/%20/g, '+')}:wght@400;700&display=swap`;
+        if (!link || link.href !== href) {
+          if (link) link.remove();
+          const l = document.createElement('link');
+          l.id = WEBFONT_ID;
+          l.rel = 'stylesheet';
+          l.href = href;
+          (document.head || document.documentElement).appendChild(l);
+        }
+      } else if (link) {
+        link.remove();
+      }
+    } else {
+      removeTag(FONT_STYLE_ID);
+      removeTag(WEBFONT_ID);
+    }
+  }
+
+  // 文字だけを拡大する（computed font-size × 倍率 を inline で上書き）
+  const TextScaler = {
+    scale: 1,
+    observer: null,
+    queue: new Set(),
+    timer: 0,
+    SKIP: /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|TITLE|META|LINK|BR|HR|IMG|VIDEO|AUDIO|CANVAS|IFRAME|OBJECT|EMBED|PICTURE|SOURCE|svg|math|UBIUP-ROOT)$/i,
+    FORM: /^(INPUT|TEXTAREA|SELECT|BUTTON|OPTION)$/,
+
+    isTarget(el) {
+      if (this.FORM.test(el.tagName)) return true;
+      for (let n = el.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && n.nodeValue.trim()) return true;
+      }
+      return false;
+    },
+    collect(root, out) {
+      if (!root || root.nodeType !== 1 || this.SKIP.test(root.tagName)) return;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
+        acceptNode: (n) => (this.SKIP.test(n.tagName) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+      });
+      let n = root;
+      while (n) {
+        if (!n.hasAttribute('data-ubiup-fs') && this.isTarget(n)) out.push(n);
+        n = walker.nextNode();
+      }
+    },
+    nearestScaled(el) {
+      for (let p = el.parentElement; p; p = p.parentElement) if (p.hasAttribute('data-ubiup-fs')) return p;
+      return null;
+    },
+    setSize(el, px) {
+      el.style.setProperty('font-size', px + 'px', 'important');
+    },
+    process(roots) {
+      const list = [...roots].filter((r) => r && r.isConnected);
+      if (!list.length) return;
+      // 祖先を一時的に元サイズへ戻してから計測（em / % の二重拡大を防ぐ）
+      const anc = new Set();
+      for (const r of list) {
+        const a = this.nearestScaled(r);
+        if (a) anc.add(a);
+      }
+      for (const a of anc) this.setSize(a, parseFloat(a.dataset.ubiupFs));
+      const targets = [];
+      for (const r of list) this.collect(r, targets);
+      const sizes = targets.map((el) => parseFloat(getComputedStyle(el).fontSize) || 0);
+      for (const a of anc) this.setSize(a, parseFloat(a.dataset.ubiupFs) * this.scale);
+      targets.forEach((el, i) => {
+        if (!sizes[i]) return;
+        el.dataset.ubiupFs = String(sizes[i]);
+        el.dataset.ubiupFsPrev = el.style.getPropertyValue('font-size') + '|' + el.style.getPropertyPriority('font-size');
+        this.setSize(el, +(sizes[i] * this.scale).toFixed(2));
+      });
+    },
+    enqueue(node) {
+      if (node.nodeType === 3) node = node.parentElement;
+      if (!node || node.nodeType !== 1) return;
+      this.queue.add(node);
+      if (!this.timer) {
+        this.timer = setTimeout(() => {
+          this.timer = 0;
+          const q = [...this.queue];
+          this.queue.clear();
+          // 他のルートに含まれるものは除外
+          const roots = q.filter((n) => !q.some((m) => m !== n && m.contains(n)));
+          this.process(roots);
+        }, 120);
+      }
+    },
+    set(scale) {
+      if (scale === this.scale) return;
+      if (scale === 1) return this.clear();
+      const first = this.scale === 1;
+      this.scale = scale;
+      if (first) {
+        if (!document.body) return;
+        this.process([document.body]);
+        this.observer = new MutationObserver((muts) => {
+          for (const m of muts) {
+            if (m.type === 'characterData') this.enqueue(m.target);
+            else m.addedNodes.forEach((n) => this.enqueue(n));
+          }
+        });
+        this.observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      } else {
+        document.querySelectorAll('[data-ubiup-fs]').forEach((el) => {
+          this.setSize(el, +(parseFloat(el.dataset.ubiupFs) * scale).toFixed(2));
+        });
+      }
+    },
+    clear() {
+      this.scale = 1;
+      if (this.observer) this.observer.disconnect();
+      this.observer = null;
+      clearTimeout(this.timer);
+      this.timer = 0;
+      this.queue.clear();
+      document.querySelectorAll('[data-ubiup-fs]').forEach((el) => {
+        const [v, p] = (el.dataset.ubiupFsPrev || '|').split('|');
+        if (v) el.style.setProperty('font-size', v, p || '');
+        else el.style.removeProperty('font-size');
+        delete el.dataset.ubiupFs;
+        delete el.dataset.ubiupFsPrev;
+      });
+    }
+  };
+
+  const ZOOM_STYLE_ID = 'ubiup-zoom-style';
+  function applyScale() {
+    const pct = effectiveScale();
+    const mode = S.font.sizeMode;
+    if (pct === 100 || mode !== 'text') TextScaler.set(1);
+    if (pct === 100 || mode !== 'zoom') removeTag(ZOOM_STYLE_ID);
+    if (pct === 100) return;
+    if (mode === 'zoom') styleTag(ZOOM_STYLE_ID).textContent = `html body { zoom: ${pct / 100} !important; }`;
+    else TextScaler.set(pct / 100);
+  }
+
+  function applyDark() {
+    if (site().dark) {
+      styleTag(DARK_STYLE_ID).textContent = `
+        html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
+        img, video, picture, canvas, iframe, embed, object, svg image, [style*="background-image"] {
+          filter: invert(1) hue-rotate(180deg) !important; }`;
+    } else {
+      removeTag(DARK_STYLE_ID);
+    }
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+  function applyAll() {
+    applyFontFace();
+    applyDark();
+    if (document.body) applyScale();
+    if (document.documentElement) {
+      if (gestureActive()) ensureUI();
+      placeFab();
+      if (!gestureActive()) {
+        cancelTouch();
+        closePad();
+      }
+    }
+  }
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes[KEY]) return;
+    S = U.normalizeSettings(changes[KEY].newValue);
+    applyAll();
+  });
+
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'hud') hudMessage(msg.text, msg.ms);
+    if (msg.type === 'run' && msg.binding) runBinding(msg.binding);
+    if (msg.type === 'ping') sendResponse({ ok: true, host });
+  });
+
+  // SPA で <ubiup-root> が消されても戻す
+  const keepAlive = new MutationObserver(() => {
+    if (rootEl && !rootEl.isConnected && gestureActive()) ensureUI();
+  });
+
+  // document_start 直後は <html> がまだ無いことがあるので待つ
+  function whenRoot(fn) {
+    if (document.documentElement) return fn();
+    const mo = new MutationObserver(() => {
+      if (!document.documentElement) return;
+      mo.disconnect();
+      fn();
+    });
+    mo.observe(document, { childList: true });
+  }
+
+  loadSettings().then(() => whenRoot(() => {
+    ready = true;
+    applyFontFace();
+    applyDark();
+    const start = () => {
+      applyAll();
+      keepAlive.observe(document.documentElement, { childList: true });
+    };
+    if (document.body) start();
+    else document.addEventListener('DOMContentLoaded', start, { once: true });
+  }));
+
+  // テスト用フック
+  window.__ubiupDebug = { get settings() { return S; }, runBinding, hudMessage };
+})();

@@ -1,0 +1,342 @@
+/*
+ * UbiUp E2E テスト
+ *   Android 端末相当（Pixel 7 エミュレーション + CDP タッチ入力）で content script を動かし、
+ *   長押し / ボタン / パッド / 画面端ジェスチャー、フォント適用を検証する。
+ *
+ *   実行: NODE_PATH=$(npm root -g) node tests/e2e/run.cjs
+ *   環境変数 CHROME_PATH で Chrome の実行ファイルを指定可能。
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { chromium, devices } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '../..');
+const OUT = path.join(ROOT, 'tests/e2e/out');
+fs.mkdirSync(OUT, { recursive: true });
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const MOCK = read('tests/e2e/mock-chrome.js');
+const CORE = read('src/shared/core.js');
+const CONTENT = read('src/content/content.js');
+
+const PARAS = Array.from({ length: 40 }, (_, i) => `<p>段落 ${i + 1}：吾輩は猫である。名前はまだ無い。The quick brown fox.</p>`).join('');
+const PAGE = (meta) => `<!doctype html><html><head><meta charset="utf-8">${meta}
+<title>UbiUp テストページ</title>
+<style>
+  body { font-family: Georgia, serif; margin: 16px; }
+  .fa { font-family: "FontAwesome"; }
+  #rel { font-size: 20px; } #rel span { font-size: .5em; }
+  a#link { display:block; padding: 40px 0; background:#eef; font-size: 22px; }
+</style></head><body>
+<h1>UbiUp テスト</h1>
+<a id="link" href="#clicked">リンク（ここで長押し→描画）</a>
+<p id="p1">本文テキスト Body text</p>
+<div id="rel">親 20px<span id="child">子 .5em</span></div>
+<span class="fa fa-home" id="icon">x</span>
+<pre id="code">const a = 1;</pre>
+${PARAS}
+<div id="dyn"></div>
+</body></html>`;
+
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok, detail });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? '  — ' + JSON.stringify(detail) : ''}`);
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function newPage(browser, { settings, meta = '<meta name="viewport" content="width=device-width, initial-scale=1">', url = 'https://ubiup.test/page' } = {}) {
+  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  await ctx.route('https://ubiup.test/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE(meta) }));
+  await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '/* stub */' }));
+  const page = await ctx.newPage();
+  await page.addInitScript((s) => { window.__UBIUP_INIT = s; }, settings || null);
+  await page.addInitScript(MOCK);
+  await page.addInitScript(CORE);
+  await page.addInitScript(CONTENT);
+  await page.goto(url);
+  await page.waitForFunction(() => document.readyState === 'complete');
+  await sleep(300);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = {
+    async draw(points, { hold = 0, step = 12, keepDown = false, before } = {}) {
+      const [x0, y0] = points[0];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+      if (hold) await sleep(hold);
+      for (const [x, y] of points.slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        await sleep(step);
+      }
+      if (before) await before();
+      if (!keepDown) await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(250);
+    }
+  };
+  return { ctx, page, touch };
+}
+
+// 点列ユーティリティ
+function path2(...segs) {
+  const pts = [];
+  for (let i = 0; i < segs.length - 1; i++) {
+    const [ax, ay] = segs[i];
+    const [bx, by] = segs[i + 1];
+    const n = 10;
+    for (let k = i === 0 ? 0 : 1; k <= n; k++) pts.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  return pts;
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome', headless: true });
+  try {
+    // ---------------------------------------------------------------- 長押しジェスチャー
+    {
+      const { ctx, page, touch } = await newPage(browser);
+      await touch.draw(path2([300, 500], [120, 500]), { hold: 420 });
+      check('長押し→← で「戻る」', (await page.evaluate(() => window.__calls)).includes('back'));
+
+      await touch.draw(path2([200, 400], [200, 560], [340, 560]), {
+        hold: 420,
+        before: async () => page.screenshot({ path: path.join(OUT, 'gesture-longpress.png') })
+      });
+      const sent = await page.evaluate(() => window.__sent);
+      check('長押し→↓→ で「タブを閉じる」を background に送信', sent.some((m) => m.type === 'exec' && m.action === 'tab_close'), sent);
+
+      // 長押しせずにスワイプ → 通常スクロール（ジェスチャーにならない）
+      await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; window.scrollTo(0, 0); });
+      await touch.draw(path2([200, 700], [200, 300]), { hold: 0, step: 16 });
+      await sleep(400);
+      const st = await page.evaluate(() => ({ y: window.scrollY, sent: window.__sent.length, calls: window.__calls.length }));
+      check('素早いスワイプは通常スクロールのまま', st.y > 100 && st.sent === 0 && st.calls === 0, st);
+
+      // リンク上で長押し→描画してもリンクは開かない
+      await page.evaluate(() => { window.scrollTo(0, 0); location.hash = ''; window.__calls.length = 0; });
+      await sleep(200);
+      const box = await page.locator('#link').boundingBox();
+      const lx = box.x + box.width / 2;
+      const ly = box.y + box.height / 2;
+      await touch.draw(path2([lx, ly], [lx - 170, ly]), { hold: 420 });
+      await sleep(300);
+      const linkState = await page.evaluate(() => ({ hash: location.hash, calls: window.__calls }));
+      check('リンク上のジェスチャーでリンクが開かない', linkState.hash === '' && linkState.calls.includes('back'), linkState);
+
+      // 長押しで指を動かさずに離した → 何も実行しない
+      await page.evaluate(() => { window.__calls.length = 0; window.__sent.length = 0; });
+      await touch.draw([[200, 400], [201, 401]], { hold: 420 });
+      const idle = await page.evaluate(() => window.__calls.length + window.__sent.length);
+      check('長押しして動かさなければ何も実行しない', idle === 0, idle);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- ジェスチャーボタン
+    {
+      const { ctx, page, touch } = await newPage(browser);
+      const fab = await page.evaluate(() => {
+        // closed shadow のため elementFromPoint で位置を推定（既定: 右下 16/120, 48px）
+        return { w: window.innerWidth, h: window.innerHeight };
+      });
+      const fx = fab.w - 16 - 24;
+      const fy = fab.h - 120 - 24;
+      await page.screenshot({ path: path.join(OUT, 'fab.png') });
+      await touch.draw(path2([fx, fy], [fx - 160, fy]), { hold: 0 });
+      check('ボタンから ← にドラッグで「戻る」', (await page.evaluate(() => window.__calls)).includes('back'));
+
+      // タップでパッドを開き ↑ を描く → 先頭へスクロール
+      await page.evaluate(() => window.scrollTo(0, 1200));
+      await sleep(200);
+      await touch.draw([[fx, fy]], { hold: 60 });
+      await sleep(150);
+      await page.screenshot({ path: path.join(OUT, 'pad-open.png') });
+      await touch.draw(path2([200, 600], [200, 380]), { hold: 0 });
+      await sleep(900);
+      const y = await page.evaluate(() => window.scrollY);
+      check('ボタンをタップ→パッドで ↑ で「ページ先頭へ」', y < 50, y);
+
+      // 未割り当てのジェスチャー
+      await page.evaluate(() => { window.__calls.length = 0; window.__sent.length = 0; });
+      await touch.draw(path2([fx, fy], [fx - 120, fy], [fx - 120, fy - 120], [fx, fy - 120], [fx, fy]), { hold: 0 });
+      const n = await page.evaluate(() => window.__calls.length + window.__sent.length);
+      check('未割り当てのジェスチャーは何もしない', n === 0, n);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- 画面端トリガー
+    {
+      const s = JSON.parse(JSON.stringify(require(path.join(ROOT, 'src/shared/core.js')).DEFAULTS));
+      s.gesture.edge = true;
+      s.gesture.longpress = false;
+      s.gesture.fab = false;
+      const { ctx, page, touch } = await newPage(browser, { settings: s });
+      await touch.draw(path2([4, 500], [200, 500]), { hold: 0 });
+      check('画面端から → で「進む」', (await page.evaluate(() => window.__calls)).includes('forward'));
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- デスクトップ表示（ズームアウト）
+    {
+      const { ctx, page, touch } = await newPage(browser, { meta: '' });
+      const scale = await page.evaluate(() => window.visualViewport.scale);
+      // CDP の座標は CSS px。画面上 21px（< 最短 30px）は無視し、画面上 63px は認識すること
+      await touch.draw(path2([400, 900], [400 - 21 / scale, 900]), { hold: 420 });
+      const ignored = (await page.evaluate(() => window.__calls.length)) === 0;
+      await touch.draw(path2([400, 900], [400 - 63 / scale, 900]), { hold: 420 });
+      const ok = (await page.evaluate(() => window.__calls)).includes('back');
+      check(`デスクトップ表示(scale=${scale.toFixed(2)})では画面上の移動量で判定`, ignored && ok, { ignored, ok });
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- フォント
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.font.enabled = true;
+      s.font.preset = 'custom';
+      s.font.family = '"Courier New", monospace';
+      s.font.scale = 150;
+      s.font.lineHeight = 2;
+      const { ctx, page, touch } = await newPage(browser, { settings: s });
+      await sleep(300);
+      const f = await page.evaluate(() => {
+        const cs = (id) => getComputedStyle(document.getElementById(id));
+        return {
+          p: cs('p1').fontFamily, pSize: cs('p1').fontSize, lh: cs('p1').lineHeight,
+          icon: cs('icon').fontFamily, code: cs('code').fontFamily,
+          parent: cs('rel').fontSize, child: cs('child').fontSize
+        };
+      });
+      check('カスタムフォントを本文に適用', /Courier New/.test(f.p), f.p);
+      check('アイコンフォントは保護', /FontAwesome/.test(f.icon), f.icon);
+      check('コード部分は変更しない', !/Courier New/.test(f.code), f.code);
+      check('文字サイズ 150%（16px→24px）', f.pSize === '24px', f.pSize);
+      check('em 指定の子要素が二重拡大されない（10px→15px）', f.parent === '30px' && f.child === '15px', [f.parent, f.child]);
+      check('行間を適用', f.lh === '48px', f.lh);
+
+      // 動的に追加された要素
+      await page.evaluate(() => {
+        const d = document.getElementById('dyn');
+        d.innerHTML = '<p id="late" style="font-size:12px">後から追加<span id="late2" style="font-size:2em">em</span></p>';
+      });
+      await sleep(400);
+      const late = await page.evaluate(() => [getComputedStyle(document.getElementById('late')).fontSize, getComputedStyle(document.getElementById('late2')).fontSize]);
+      check('後から追加された要素も拡大（12→18, 2em→36）', late[0] === '18px' && late[1] === '36px', late);
+      await page.screenshot({ path: path.join(OUT, 'font.png') });
+
+      // ジェスチャー →↑ で文字を大きく（このサイト）
+      await touch.draw(path2([150, 600], [300, 600], [300, 450]), { hold: 420 });
+      await sleep(300);
+      const after = await page.evaluate(() => ({ size: getComputedStyle(document.getElementById('p1')).fontSize, site: window.__store.settings.sites[location.hostname] }));
+      check('→↑ で「文字を大きく」→ サイト別 160%', after.size === '25.6px' && after.site && after.site.scale === 160, after);
+
+      // ←↓ でカスタムフォント OFF（このサイト）→ 元に戻る
+      await touch.draw(path2([300, 400], [150, 400], [150, 560]), { hold: 420 });
+      await sleep(300);
+      const off = await page.evaluate(() => ({ fam: getComputedStyle(document.getElementById('p1')).fontFamily, size: getComputedStyle(document.getElementById('p1')).fontSize, site: window.__store.settings.sites[location.hostname] }));
+      check('←↓ でこのサイトのフォントを OFF（倍率はサイト別に維持）', !/Courier/.test(off.fam) && off.site.font === false && off.size === '25.6px', off);
+
+      // 倍率リセット → inline style を元に戻す
+      await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'font_reset' }));
+      await sleep(300);
+      const reset = await page.evaluate(() => ({ size: getComputedStyle(document.getElementById('p1')).fontSize, marked: document.querySelectorAll('[data-ubiup-fs]').length, late: document.getElementById('late').style.fontSize }));
+      check('文字サイズを戻すと元の指定に復元', reset.size === '16px' && reset.marked === 0 && reset.late === '12px', reset);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- ページ全体拡大モード / ダーク
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.font.enabled = true;
+      s.font.sizeMode = 'zoom';
+      s.font.scale = 130;
+      s.sites['ubiup.test'] = { dark: true };
+      const { ctx, page } = await newPage(browser, { settings: s });
+      await sleep(200);
+      const z = await page.evaluate(() => ({ zoom: getComputedStyle(document.body).zoom, filter: getComputedStyle(document.documentElement).filter }));
+      check('ページ全体拡大モードで body に zoom', z.zoom === '1.3', z.zoom);
+      check('簡易ダークモードを適用', /invert/.test(z.filter), z.filter);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- サイト無効化
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.sites['ubiup.test'] = { gesture: false };
+      const { ctx, page, touch } = await newPage(browser, { settings: s });
+      await touch.draw(path2([300, 500], [120, 500]), { hold: 420 });
+      check('サイト別にジェスチャー無効', (await page.evaluate(() => window.__calls.length)) === 0);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- 設定画面 / ポップアップ
+    {
+      const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+      await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.addInitScript(MOCK);
+      await page.goto('file://' + path.join(ROOT, 'src/options/options.html'));
+      await page.waitForSelector('.binding');
+      const count = await page.locator('.binding').count();
+      check('設定画面: 既定の割り当てを一覧表示', count === 15, count);
+      await page.screenshot({ path: path.join(OUT, 'options-gestures.png'), fullPage: true });
+
+      // 追加ダイアログで ↓← を描いて「ページを翻訳」を割り当て
+      await page.click('#add-binding');
+      const cdp = await ctx.newCDPSession(page);
+      const pad = await page.locator('#rec-pad').boundingBox();
+      const cx = pad.x + pad.width / 2;
+      const cy = pad.y + 40;
+      const pts = path2([cx, cy], [cx, cy + 130], [cx - 140, cy + 130]);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pts[0][0], y: pts[0][1] }] });
+      for (const [x, y] of pts.slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        await sleep(10);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(100);
+      const cur = await page.textContent('#rec-current');
+      check('記録ダイアログで描いたジェスチャーを認識', cur === '↓←', cur);
+      await page.selectOption('#rec-action', 'translate');
+      await page.screenshot({ path: path.join(OUT, 'options-recorder.png') });
+      await page.click('#rec-ok');
+      await sleep(100);
+      const saved = await page.evaluate(() => window.__store.settings.bindings.find((b) => b.g === 'DL'));
+      check('記録したジェスチャーを保存（既存の ↓← を置換）', saved && saved.action === 'translate', saved);
+
+      await page.click('.tab[data-tab="font"]');
+      await page.check('[data-path="font.enabled"]', { force: true });
+      await page.selectOption('#font-preset', 'gf_bizudp');
+      await sleep(400);
+      await page.screenshot({ path: path.join(OUT, 'options-font.png'), fullPage: true });
+      const fp = await page.evaluate(() => window.__store.settings.font);
+      check('設定画面: フォント設定を保存', fp.enabled && fp.preset === 'gf_bizudp', fp);
+      await page.click('.tab[data-tab="trigger"]');
+      await page.screenshot({ path: path.join(OUT, 'options-trigger.png'), fullPage: true });
+      check('設定画面: スクリプトエラーなし', errors.length === 0, errors);
+
+      const pop = await ctx.newPage();
+      await pop.addInitScript(() => { window.__TAB_URL = 'https://news.example.jp/article/1'; });
+      await pop.addInitScript(MOCK);
+      await pop.setViewportSize({ width: 340, height: 520 });
+      await pop.goto('file://' + path.join(ROOT, 'src/popup/popup.html'));
+      await pop.waitForSelector('#site');
+      await pop.click('#s-dark', { force: true });
+      await sleep(100);
+      const ps = await pop.evaluate(() => window.__store.settings.sites['news.example.jp']);
+      check('ポップアップ: サイト別設定を保存', ps && ps.dark === true, ps);
+      await pop.screenshot({ path: path.join(OUT, 'popup.png') });
+      await ctx.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -1,0 +1,88 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const U = require('../src/shared/core.js');
+
+const line = (x0, y0, x1, y1, n = 20) =>
+  Array.from({ length: n + 1 }, (_, i) => [x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+
+test('単純な4方向', () => {
+  assert.strictEqual(U.recognizePoints(line(200, 200, 50, 200)), 'L');
+  assert.strictEqual(U.recognizePoints(line(50, 200, 200, 200)), 'R');
+  assert.strictEqual(U.recognizePoints(line(100, 300, 100, 100)), 'U');
+  assert.strictEqual(U.recognizePoints(line(100, 100, 100, 300)), 'D');
+});
+
+test('複合ストローク（↓→）', () => {
+  const pts = [...line(100, 100, 100, 250), ...line(100, 250, 260, 250)];
+  assert.strictEqual(U.recognizePoints(pts), 'DR');
+});
+
+test('手ぶれ程度の斜め成分は無視', () => {
+  const pts = line(100, 100, 260, 120, 40);
+  assert.strictEqual(U.recognizePoints(pts), 'R');
+});
+
+test('最短距離未満は認識しない', () => {
+  assert.strictEqual(U.recognizePoints(line(100, 100, 115, 100), { minStroke: 30 }), '');
+});
+
+test('ズームアウト時は画面 px に換算する', () => {
+  // CSS px で 50 動いても scale 0.4 なら画面上は 20px → 未満
+  assert.strictEqual(U.recognizePoints(line(100, 100, 150, 100), { minStroke: 30, scale: 0.4 }), '');
+  assert.strictEqual(U.recognizePoints(line(100, 100, 200, 100), { minStroke: 30, scale: 0.4 }), 'R');
+});
+
+test('最大ストローク数を超えたら無効', () => {
+  const pts = [];
+  let x = 100;
+  for (let i = 0; i < 10; i++) {
+    pts.push(...line(x, 100, x, 200), ...line(x, 200, x + 60, 200), ...line(x + 60, 200, x + 60, 100));
+    x += 60;
+  }
+  assert.strictEqual(U.recognizePoints(pts, { maxStrokes: 4 }), '');
+});
+
+test('設定の正規化：欠損補完と不正値の除去', () => {
+  const s = U.normalizeSettings({
+    gesture: { minStroke: 40 },
+    bindings: [{ g: 'L', action: 'back' }, { g: 'X', action: 'back' }, { g: 'R', action: 'nope' }],
+    font: { scale: 120 }
+  });
+  assert.strictEqual(s.gesture.minStroke, 40);
+  assert.strictEqual(s.gesture.longpressMs, U.DEFAULTS.gesture.longpressMs);
+  assert.deepStrictEqual(s.bindings, [{ g: 'L', action: 'back', param: '', newTab: false }]);
+  assert.strictEqual(s.font.scale, 120);
+  assert.strictEqual(s.font.preset, U.DEFAULTS.font.preset);
+  assert.deepStrictEqual(s.sites, {});
+});
+
+test('既定の割り当てに重複がない', () => {
+  const gs = U.DEFAULTS.bindings.map((b) => b.g);
+  assert.strictEqual(new Set(gs).size, gs.length);
+  for (const b of U.DEFAULTS.bindings) assert.ok(U.ACTION_MAP[b.action], b.action);
+});
+
+test('URL テンプレート展開', () => {
+  const ctx = { url: 'https://ex.com/a?b=1', title: 'タイトル', selection: '猫 犬', host: 'ex.com' };
+  assert.strictEqual(
+    U.expandTemplate('https://s.example/?q=%s&u=%u&h=%h&p=100%%', ctx),
+    'https://s.example/?q=%E7%8C%AB%20%E7%8A%AC&u=https%3A%2F%2Fex.com%2Fa%3Fb%3D1&h=ex.com&p=100%'
+  );
+});
+
+test('危険な URL を拒否', () => {
+  assert.ok(U.isSafeUrl('https://example.com'));
+  assert.ok(!U.isSafeUrl('javascript:alert(1)'));
+  assert.ok(!U.isSafeUrl('data:text/html,hi'));
+  assert.ok(!U.isSafeUrl('not a url'));
+});
+
+test('フォント指定の解決', () => {
+  assert.match(U.fontFamilyOf({ preset: 'serif' }), /serif$/);
+  assert.strictEqual(U.fontFamilyOf({ preset: 'custom', family: ' "Foo", sans-serif ' }), '"Foo", sans-serif');
+  assert.strictEqual(U.webFontOf({ preset: 'gf_bizudp', loadWebFont: true }), 'BIZ UDPGothic');
+  assert.strictEqual(U.webFontOf({ preset: 'gf_bizudp', loadWebFont: false }), '');
+  assert.strictEqual(U.webFontOf({ preset: 'custom', family: '"Kosugi Maru", sans-serif', loadWebFont: true }), 'Kosugi Maru');
+  assert.strictEqual(U.webFontOf({ preset: 'custom', family: 'sans-serif', loadWebFont: true }), '');
+});

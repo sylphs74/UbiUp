@@ -1,0 +1,9 @@
+body.popup { min-width: 300px; padding-bottom: 12px; }
+.popup .top { padding: 12px 14px 4px; }
+.popup .top h1 { font-size: 18px; }
+.popup .master { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
+.popup main { padding: 0 12px; }
+.site-name { font-weight: 700; word-break: break-all; padding: 4px 4px 0; }
+.popup .card .btn.small { margin: 6px 0 8px; }
+.popup .range { flex-basis: 56%; }
+.popup .row > span:first-child { white-space: nowrap; }

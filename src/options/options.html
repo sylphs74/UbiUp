@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UbiUp の設定</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <header class="top">
+    <img src="../../icons/icon48.png" alt="" width="32" height="32">
+    <h1>UbiUp</h1>
+    <span class="ver" id="ver"></span>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="gestures" role="tab">ジェスチャー</button>
+    <button class="tab" data-tab="trigger" role="tab">操作方法</button>
+    <button class="tab" data-tab="font" role="tab">フォント</button>
+    <button class="tab" data-tab="sites" role="tab">サイト別</button>
+    <button class="tab" data-tab="backup" role="tab">その他</button>
+  </nav>
+
+  <main>
+    <!-- ジェスチャー割り当て -->
+    <section class="panel active" id="panel-gestures">
+      <div class="card">
+        <label class="row switch-row">
+          <span>ジェスチャーを有効にする</span>
+          <input type="checkbox" class="switch" data-path="gesture.enabled">
+        </label>
+      </div>
+      <p class="note">ジェスチャーをタップすると描き直せます。同じジェスチャーは1つの機能にしか割り当てられません。</p>
+      <ul class="bindings" id="bindings"></ul>
+      <button class="btn primary wide" id="add-binding">＋ ジェスチャーを追加</button>
+      <button class="btn ghost wide" id="reset-bindings">割り当てを初期状態に戻す</button>
+    </section>
+
+    <!-- 操作方法（トリガー） -->
+    <section class="panel" id="panel-trigger">
+      <div class="card">
+        <h2>ジェスチャーの始め方</h2>
+        <label class="row switch-row">
+          <span>ジェスチャーボタン<small>画面のボタンから指を滑らせて描く／タップすると描画パッドが開く／長押しで移動</small></span>
+          <input type="checkbox" class="switch" data-path="gesture.fab">
+        </label>
+        <label class="row switch-row">
+          <span>ページを長押しして描く<small>指を置いたまま少し待ち、振動したらそのまま描く</small></span>
+          <input type="checkbox" class="switch" data-path="gesture.longpress">
+        </label>
+        <label class="row">
+          <span>長押しの時間</span>
+          <span class="range"><input type="range" min="150" max="800" step="25" data-path="gesture.longpressMs"><output data-for="gesture.longpressMs" data-unit=" ms"></output></span>
+        </label>
+        <label class="row switch-row">
+          <span>画面の端から描く<small>左右の端から指を滑らせ始めるとジェスチャーになります</small></span>
+          <input type="checkbox" class="switch" data-path="gesture.edge">
+        </label>
+        <label class="row">
+          <span>端の判定幅</span>
+          <span class="range"><input type="range" min="12" max="80" step="2" data-path="gesture.edgeWidth"><output data-for="gesture.edgeWidth" data-unit=" px"></output></span>
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>ジェスチャーボタン</h2>
+        <label class="row">
+          <span>位置</span>
+          <select data-path="gesture.fabCorner">
+            <option value="br">右下</option>
+            <option value="bl">左下</option>
+            <option value="tr">右上</option>
+            <option value="tl">左上</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>横の余白</span>
+          <span class="range"><input type="range" min="0" max="200" step="2" data-path="gesture.fabX"><output data-for="gesture.fabX" data-unit=" px"></output></span>
+        </label>
+        <label class="row">
+          <span>縦の余白</span>
+          <span class="range"><input type="range" min="0" max="600" step="4" data-path="gesture.fabY"><output data-for="gesture.fabY" data-unit=" px"></output></span>
+        </label>
+        <label class="row">
+          <span>大きさ</span>
+          <span class="range"><input type="range" min="32" max="80" step="2" data-path="gesture.fabSize"><output data-for="gesture.fabSize" data-unit=" px"></output></span>
+        </label>
+        <label class="row">
+          <span>不透明度</span>
+          <span class="range"><input type="range" min="0.15" max="1" step="0.05" data-path="gesture.fabOpacity"><output data-for="gesture.fabOpacity" data-unit=""></output></span>
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>認識と表示</h2>
+        <label class="row">
+          <span>1ストロークの長さ<small>短いほど小さな動きで方向が切り替わります</small></span>
+          <span class="range"><input type="range" min="15" max="80" step="1" data-path="gesture.minStroke"><output data-for="gesture.minStroke" data-unit=" px"></output></span>
+        </label>
+        <label class="row switch-row">
+          <span>軌跡を表示</span>
+          <input type="checkbox" class="switch" data-path="gesture.showTrail">
+        </label>
+        <label class="row">
+          <span>軌跡の色</span>
+          <input type="color" data-path="gesture.trailColor">
+        </label>
+        <label class="row">
+          <span>軌跡の太さ</span>
+          <span class="range"><input type="range" min="2" max="16" step="1" data-path="gesture.trailWidth"><output data-for="gesture.trailWidth" data-unit=" px"></output></span>
+        </label>
+        <label class="row switch-row">
+          <span>ジェスチャー名を表示</span>
+          <input type="checkbox" class="switch" data-path="gesture.showHud">
+        </label>
+        <label class="row switch-row">
+          <span>振動で知らせる</span>
+          <input type="checkbox" class="switch" data-path="gesture.vibrate">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>試し描き</h2>
+        <p class="note">ここに描くと、認識結果と割り当て済みの機能が表示されます。</p>
+        <div class="pad" id="test-pad"><canvas></canvas><div class="pad-result" id="test-result">ここに描いてください</div></div>
+      </div>
+    </section>
+
+    <!-- フォント -->
+    <section class="panel" id="panel-font">
+      <div class="card">
+        <label class="row switch-row">
+          <span>カスタムフォントを使う<small>全サイト共通の既定値。サイトごとの ON/OFF はポップアップやジェスチャーで切替</small></span>
+          <input type="checkbox" class="switch" data-path="font.enabled">
+        </label>
+        <label class="row">
+          <span>フォント</span>
+          <select data-path="font.preset" id="font-preset"></select>
+        </label>
+        <label class="row" id="font-family-row">
+          <span>font-family<small>CSS の書式で指定（例: "Noto Sans JP", sans-serif）</small></span>
+          <input type="text" data-path="font.family" placeholder='"Noto Sans JP", sans-serif' autocapitalize="off" spellcheck="false">
+        </label>
+        <label class="row switch-row">
+          <span>Web フォントを読み込む<small>Google Fonts から取得します。サイトのセキュリティ設定によっては読み込めません</small></span>
+          <input type="checkbox" class="switch" data-path="font.loadWebFont">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>文字サイズと行間</h2>
+        <label class="row">
+          <span>拡大の方法</span>
+          <select data-path="font.sizeMode">
+            <option value="text">文字だけ拡大</option>
+            <option value="zoom">ページ全体を拡大</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>文字サイズ<small>サイトごとの倍率はジェスチャーやポップアップで変更できます</small></span>
+          <span class="range"><input type="range" min="50" max="300" step="5" data-path="font.scale"><output data-for="font.scale" data-unit="%"></output></span>
+        </label>
+        <label class="row">
+          <span>行間<small>0 = サイトのまま</small></span>
+          <span class="range"><input type="range" min="0" max="3" step="0.1" data-path="font.lineHeight"><output data-for="font.lineHeight" data-unit=""></output></span>
+        </label>
+        <label class="row">
+          <span>字間<small>1/100 em 単位。0 = サイトのまま</small></span>
+          <span class="range"><input type="range" min="-5" max="30" step="1" data-path="font.letterSpacing"><output data-for="font.letterSpacing" data-unit=""></output></span>
+        </label>
+        <label class="row switch-row">
+          <span>コード部分は変更しない<small>pre / code などは等幅のまま</small></span>
+          <input type="checkbox" class="switch" data-path="font.excludeCode">
+        </label>
+        <label class="row switch-row">
+          <span>アイコンフォントを保護<small>アイコンが文字化けする場合は ON のまま</small></span>
+          <input type="checkbox" class="switch" data-path="font.keepIcons">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>プレビュー</h2>
+        <div class="preview" id="font-preview">
+          <p><strong>吾輩は猫である。</strong>名前はまだ無い。どこで生れたかとんと見当がつかぬ。</p>
+          <p>The quick brown fox jumps over the lazy dog. 0123456789</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- サイト別 -->
+    <section class="panel" id="panel-sites">
+      <p class="note">サイトごとの設定は、ブラウザの拡張機能メニューから UbiUp のポップアップを開いて変更できます。</p>
+      <ul class="sites" id="sites"></ul>
+      <p class="empty" id="sites-empty">サイト別の設定はまだありません。</p>
+    </section>
+
+    <!-- その他 -->
+    <section class="panel" id="panel-backup">
+      <div class="card">
+        <h2>バックアップ</h2>
+        <button class="btn wide" id="export">設定を書き出す（JSON）</button>
+        <label class="btn wide file">設定を読み込む<input type="file" id="import" accept="application/json,.json"></label>
+      </div>
+      <div class="card">
+        <h2>初期化</h2>
+        <button class="btn danger wide" id="reset-all">すべての設定を初期状態に戻す</button>
+      </div>
+      <div class="card">
+        <h2>URL テンプレート</h2>
+        <p class="note">「指定 URL を開く」「選択文字列を検索」では次の記号が使えます。</p>
+        <table class="tpl">
+          <tr><td><code>%u</code></td><td>ページの URL</td></tr>
+          <tr><td><code>%t</code></td><td>ページのタイトル</td></tr>
+          <tr><td><code>%s</code></td><td>選択中の文字列</td></tr>
+          <tr><td><code>%h</code></td><td>ホスト名</td></tr>
+        </table>
+        <p class="note">例: <code>https://www.google.com/search?q=%s</code></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ジェスチャー記録ダイアログ -->
+  <dialog id="recorder">
+    <form method="dialog" class="rec">
+      <h2 id="rec-title">ジェスチャーを登録</h2>
+      <div class="pad" id="rec-pad"><canvas></canvas><div class="pad-result" id="rec-hint">ここに指で描く</div></div>
+      <div class="rec-arrows">
+        <div class="rec-current" id="rec-current">—</div>
+        <div class="rec-buttons">
+          <button type="button" data-dir="U">↑</button>
+          <button type="button" data-dir="D">↓</button>
+          <button type="button" data-dir="L">←</button>
+          <button type="button" data-dir="R">→</button>
+          <button type="button" data-dir="BS" title="1つ消す">⌫</button>
+        </div>
+      </div>
+      <div class="rec-conflict" id="rec-conflict"></div>
+      <label class="row">
+        <span>機能</span>
+        <select id="rec-action"></select>
+      </label>
+      <label class="row" id="rec-param-row">
+        <span>URL</span>
+        <input type="text" id="rec-param" placeholder="https://example.com/?q=%s" autocapitalize="off" spellcheck="false">
+      </label>
+      <label class="row switch-row" id="rec-newtab-row">
+        <span>新しいタブで開く</span>
+        <input type="checkbox" class="switch" id="rec-newtab">
+      </label>
+      <div class="rec-actions">
+        <button type="button" class="btn ghost" id="rec-delete">削除</button>
+        <span class="spacer"></span>
+        <button value="cancel" class="btn">キャンセル</button>
+        <button type="button" class="btn primary" id="rec-ok">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="../shared/core.js"></script>
+  <script src="pad.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

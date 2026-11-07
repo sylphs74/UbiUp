@@ -1,0 +1,308 @@
+/*
+ * UbiUp 共通定義
+ *   - 既定設定 / アクション一覧 / 設定マージ
+ *   - 4方向ストローク認識器
+ *   - URL テンプレート展開
+ * content script / background / options / popup / node テストから共有する。
+ */
+(function (root) {
+  'use strict';
+
+  const VERSION = 1;
+
+  /** 方向記号 → 表示用矢印 */
+  const ARROWS = { U: '↑', D: '↓', L: '←', R: '→' };
+
+  /**
+   * アクション一覧
+   *   where: 'content' = ページ側で実行 / 'bg' = background で実行
+   *   param: パラメータ入力欄の種類（'url' = URL テンプレート）
+   */
+  const ACTIONS = [
+    { id: 'none', group: 'その他', label: '（何もしない）', where: 'content' },
+
+    { id: 'back', group: 'ナビゲーション', label: '戻る', where: 'content' },
+    { id: 'forward', group: 'ナビゲーション', label: '進む', where: 'content' },
+    { id: 'reload', group: 'ナビゲーション', label: '再読み込み', where: 'content' },
+    { id: 'reload_nocache', group: 'ナビゲーション', label: 'キャッシュを無視して再読み込み', where: 'bg' },
+    { id: 'stop', group: 'ナビゲーション', label: '読み込み中止', where: 'content' },
+    { id: 'go_up', group: 'ナビゲーション', label: '上の階層へ', where: 'content' },
+
+    { id: 'scroll_top', group: 'スクロール', label: 'ページ先頭へ', where: 'content' },
+    { id: 'scroll_bottom', group: 'スクロール', label: 'ページ末尾へ', where: 'content' },
+    { id: 'page_up', group: 'スクロール', label: '1画面上へ', where: 'content' },
+    { id: 'page_down', group: 'スクロール', label: '1画面下へ', where: 'content' },
+
+    { id: 'tab_new', group: 'タブ', label: '新しいタブ', where: 'bg' },
+    { id: 'tab_close', group: 'タブ', label: 'タブを閉じる', where: 'bg' },
+    { id: 'tab_reopen', group: 'タブ', label: '閉じたタブを開き直す', where: 'bg' },
+    { id: 'tab_duplicate', group: 'タブ', label: 'タブを複製', where: 'bg' },
+    { id: 'tab_next', group: 'タブ', label: '次のタブ', where: 'bg' },
+    { id: 'tab_prev', group: 'タブ', label: '前のタブ', where: 'bg' },
+    { id: 'tab_close_others', group: 'タブ', label: '他のタブをすべて閉じる', where: 'bg' },
+
+    { id: 'copy_url', group: 'ページ', label: 'URL をコピー', where: 'content' },
+    { id: 'copy_title_url', group: 'ページ', label: 'タイトルと URL をコピー', where: 'content' },
+    { id: 'share', group: 'ページ', label: '共有', where: 'content' },
+    { id: 'fullscreen', group: 'ページ', label: '全画面表示の切替', where: 'content' },
+    { id: 'dark_toggle', group: 'ページ', label: '簡易ダークモードの切替', where: 'content' },
+    { id: 'translate', group: 'ページ', label: 'ページを翻訳 (Google)', where: 'content' },
+    { id: 'search_selection', group: 'ページ', label: '選択文字列を検索', where: 'content', param: 'url' },
+    { id: 'open_url', group: 'ページ', label: '指定 URL を開く', where: 'content', param: 'url' },
+
+    { id: 'font_toggle', group: 'フォント', label: 'カスタムフォントの切替（このサイト）', where: 'content' },
+    { id: 'font_bigger', group: 'フォント', label: '文字を大きく（このサイト）', where: 'content' },
+    { id: 'font_smaller', group: 'フォント', label: '文字を小さく（このサイト）', where: 'content' },
+    { id: 'font_reset', group: 'フォント', label: '文字サイズを戻す（このサイト）', where: 'content' },
+
+    { id: 'gesture_site_off', group: 'UbiUp', label: 'このサイトでジェスチャーを無効化', where: 'content' },
+    { id: 'fab_toggle', group: 'UbiUp', label: 'ジェスチャーボタンの表示切替', where: 'content' },
+    { id: 'open_options', group: 'UbiUp', label: 'UbiUp の設定を開く', where: 'bg' }
+  ];
+  const ACTION_MAP = Object.fromEntries(ACTIONS.map((a) => [a.id, a]));
+
+  /** フォントのプリセット。gf = Google Fonts のファミリー名（読み込み用） */
+  const FONT_PRESETS = [
+    { id: 'custom', label: '（自由入力）', family: '' },
+    { id: 'sans', label: 'ゴシック（端末標準）', family: '"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans",sans-serif' },
+    { id: 'serif', label: '明朝（端末標準）', family: '"Noto Serif JP","Noto Serif CJK JP","Hiragino Mincho ProN",serif' },
+    { id: 'mono', label: '等幅（端末標準）', family: 'monospace' },
+    { id: 'gf_notosans', label: 'Noto Sans JP（Web）', family: '"Noto Sans JP",sans-serif', gf: 'Noto Sans JP' },
+    { id: 'gf_notoserif', label: 'Noto Serif JP（Web）', family: '"Noto Serif JP",serif', gf: 'Noto Serif JP' },
+    { id: 'gf_bizudp', label: 'BIZ UDPゴシック（Web）', family: '"BIZ UDPGothic",sans-serif', gf: 'BIZ UDPGothic' },
+    { id: 'gf_bizudpm', label: 'BIZ UDP明朝（Web）', family: '"BIZ UDPMincho",serif', gf: 'BIZ UDPMincho' },
+    { id: 'gf_zenkaku', label: 'Zen 角ゴシック New（Web）', family: '"Zen Kaku Gothic New",sans-serif', gf: 'Zen Kaku Gothic New' },
+    { id: 'gf_zenmaru', label: 'Zen 丸ゴシック（Web）', family: '"Zen Maru Gothic",sans-serif', gf: 'Zen Maru Gothic' },
+    { id: 'gf_mplusround', label: 'M PLUS Rounded 1c（Web）', family: '"M PLUS Rounded 1c",sans-serif', gf: 'M PLUS Rounded 1c' },
+    { id: 'gf_shippori', label: 'しっぽり明朝（Web）', family: '"Shippori Mincho",serif', gf: 'Shippori Mincho' },
+    { id: 'gf_klee', label: 'Klee One（Web）', family: '"Klee One",cursive', gf: 'Klee One' }
+  ];
+
+  const DEFAULTS = {
+    version: VERSION,
+    gesture: {
+      enabled: true,
+      // トリガー
+      fab: true, // フローティングボタンからドラッグ / タップでパッド
+      longpress: true, // ページ上で長押し → そのまま描く
+      edge: false, // 画面端から描き始める
+      longpressMs: 300,
+      edgeWidth: 28,
+      // 認識
+      minStroke: 30, // 1ストロークとみなす最短距離（画面 px）
+      maxStrokes: 8,
+      // 表示
+      showTrail: true,
+      trailColor: '#ff6a00',
+      trailWidth: 6,
+      showHud: true,
+      vibrate: true,
+      // ボタン
+      fabCorner: 'br', // br / bl / tr / tl
+      fabX: 16,
+      fabY: 120,
+      fabSize: 48,
+      fabOpacity: 0.55
+    },
+    bindings: [
+      { g: 'L', action: 'back' },
+      { g: 'R', action: 'forward' },
+      { g: 'U', action: 'scroll_top' },
+      { g: 'D', action: 'scroll_bottom' },
+      { g: 'UD', action: 'reload' },
+      { g: 'DR', action: 'tab_close' },
+      { g: 'DL', action: 'tab_reopen' },
+      { g: 'DU', action: 'tab_new' },
+      { g: 'UR', action: 'tab_next' },
+      { g: 'UL', action: 'tab_prev' },
+      { g: 'RD', action: 'copy_url' },
+      { g: 'LD', action: 'font_toggle' },
+      { g: 'RU', action: 'font_bigger' },
+      { g: 'LU', action: 'font_smaller' },
+      { g: 'RL', action: 'search_selection', param: 'https://www.google.com/search?q=%s', newTab: true }
+    ],
+    font: {
+      enabled: false,
+      preset: 'sans',
+      family: '',
+      loadWebFont: true,
+      sizeMode: 'text', // text = 文字だけ拡大 / zoom = ページ全体を拡大
+      scale: 100, // %
+      lineHeight: 0, // 0 = 変更しない
+      letterSpacing: 0, // em * 100（0 = 変更しない）
+      excludeCode: true,
+      keepIcons: true
+    },
+    // host → { gesture?: bool, font?: bool, scale?: number, fab?: bool }
+    sites: {}
+  };
+
+  function isPlainObject(v) {
+    return v !== null && typeof v === 'object' && !Array.isArray(v);
+  }
+
+  /** defaults に stored を再帰的に重ねる（配列は stored を優先） */
+  function deepMerge(base, over) {
+    if (!isPlainObject(base)) return over === undefined ? base : over;
+    const out = {};
+    for (const k of Object.keys(base)) out[k] = base[k];
+    if (!isPlainObject(over)) return out;
+    for (const k of Object.keys(over)) {
+      const b = base[k];
+      const o = over[k];
+      if (isPlainObject(b) && isPlainObject(o)) out[k] = deepMerge(b, o);
+      else if (o !== undefined) out[k] = o;
+    }
+    return out;
+  }
+
+  function clone(v) {
+    return JSON.parse(JSON.stringify(v));
+  }
+
+  function normalizeSettings(stored) {
+    const s = deepMerge(clone(DEFAULTS), stored || {});
+    if (!Array.isArray(s.bindings)) s.bindings = clone(DEFAULTS.bindings);
+    s.bindings = s.bindings
+      .filter((b) => b && typeof b.g === 'string' && /^[UDLR]+$/.test(b.g) && ACTION_MAP[b.action])
+      .map((b) => ({ g: b.g, action: b.action, param: b.param || '', newTab: !!b.newTab }));
+    if (!isPlainObject(s.sites)) s.sites = {};
+    s.version = VERSION;
+    return s;
+  }
+
+  function findBinding(settings, g) {
+    if (!g) return null;
+    return settings.bindings.find((b) => b.g === g) || null;
+  }
+
+  function gestureToArrows(g) {
+    return (g || '').split('').map((c) => ARROWS[c] || c).join('');
+  }
+
+  /**
+   * 4方向ストローク認識器。
+   *   scale: 画面 px と CSS px の比（visualViewport.scale）。
+   *   minStroke は画面 px で指定し、ズーム倍率に依存しないようにする。
+   */
+  class Recognizer {
+    constructor(opts) {
+      this.minStroke = (opts && opts.minStroke) || 30;
+      this.maxStrokes = (opts && opts.maxStrokes) || 8;
+      this.reset();
+    }
+    reset() {
+      this.dirs = [];
+      this.anchor = null;
+      this.overflow = false;
+      this.travel = 0;
+      this.last = null;
+    }
+    start(x, y) {
+      this.reset();
+      this.anchor = { x, y };
+      this.last = { x, y };
+    }
+    /** @returns {boolean} 方向列が変化したら true */
+    move(x, y, scale) {
+      if (!this.anchor) return false;
+      const s = scale || 1;
+      this.travel += Math.hypot(x - this.last.x, y - this.last.y) * s;
+      this.last = { x, y };
+      const dx = (x - this.anchor.x) * s;
+      const dy = (y - this.anchor.y) * s;
+      if (Math.hypot(dx, dy) < this.minStroke) return false;
+      let dir;
+      if (Math.abs(dx) > Math.abs(dy)) dir = dx > 0 ? 'R' : 'L';
+      else dir = dy > 0 ? 'D' : 'U';
+      this.anchor = { x, y };
+      if (this.dirs[this.dirs.length - 1] === dir) return false;
+      if (this.dirs.length >= this.maxStrokes) {
+        this.overflow = true;
+        return false;
+      }
+      this.dirs.push(dir);
+      return true;
+    }
+    get gesture() {
+      return this.overflow ? '' : this.dirs.join('');
+    }
+  }
+
+  /** 文字列から方向列を作る（テスト・記録用） */
+  function recognizePoints(points, opts) {
+    const r = new Recognizer(opts);
+    if (!points.length) return '';
+    r.start(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) r.move(points[i][0], points[i][1], opts && opts.scale);
+    return r.gesture;
+  }
+
+  /**
+   * URL テンプレート展開
+   *   %u = URL, %t = タイトル, %s = 選択文字列, %h = ホスト名, %%= %
+   */
+  function expandTemplate(tpl, ctx) {
+    const enc = (v) => encodeURIComponent(v || '');
+    return String(tpl || '').replace(/%([utsh%])/g, (m, k) => {
+      switch (k) {
+        case 'u': return enc(ctx.url);
+        case 't': return enc(ctx.title);
+        case 's': return enc(ctx.selection);
+        case 'h': return enc(ctx.host);
+        default: return '%';
+      }
+    });
+  }
+
+  /** javascript: 等を弾き、開いてよい URL か判定 */
+  function isSafeUrl(u) {
+    try {
+      const url = new URL(u);
+      return ['http:', 'https:', 'ftp:', 'mailto:'].includes(url.protocol);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function fontFamilyOf(font) {
+    if (font.preset === 'custom' || !font.preset) return (font.family || '').trim();
+    const p = FONT_PRESETS.find((x) => x.id === font.preset);
+    return p ? p.family : '';
+  }
+
+  function webFontOf(font) {
+    if (!font.loadWebFont) return '';
+    const p = FONT_PRESETS.find((x) => x.id === font.preset);
+    if (p && p.gf) return p.gf;
+    if (font.preset === 'custom') {
+      // 自由入力の先頭ファミリー名を Google Fonts から読み込む（generic は除外）
+      const first = (font.family || '').split(',')[0].trim().replace(/^["']|["']$/g, '');
+      if (first && !/^(serif|sans-serif|monospace|cursive|fantasy|system-ui)$/i.test(first)) return first;
+    }
+    return '';
+  }
+
+  const api = {
+    VERSION,
+    ARROWS,
+    ACTIONS,
+    ACTION_MAP,
+    FONT_PRESETS,
+    DEFAULTS,
+    deepMerge,
+    clone,
+    normalizeSettings,
+    findBinding,
+    gestureToArrows,
+    Recognizer,
+    recognizePoints,
+    expandTemplate,
+    isSafeUrl,
+    fontFamilyOf,
+    webFontOf
+  };
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.UbiUp = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

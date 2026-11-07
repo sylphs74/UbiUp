@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UbiUp</title>
+  <link rel="stylesheet" href="../options/options.css">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body class="popup">
+  <header class="top">
+    <img src="../../icons/icon48.png" alt="" width="28" height="28">
+    <h1>UbiUp</h1>
+    <label class="master"><span>有効</span><input type="checkbox" class="switch" id="master"></label>
+  </header>
+  <main>
+    <div class="site-name" id="site"></div>
+    <div class="card" id="site-card">
+      <h2>このサイト</h2>
+      <label class="row switch-row"><span>ジェスチャー</span><input type="checkbox" class="switch" id="s-gesture"></label>
+      <label class="row switch-row"><span>ジェスチャーボタン</span><input type="checkbox" class="switch" id="s-fab"></label>
+      <label class="row switch-row"><span>カスタムフォント</span><input type="checkbox" class="switch" id="s-font"></label>
+      <label class="row switch-row"><span>簡易ダークモード</span><input type="checkbox" class="switch" id="s-dark"></label>
+      <div class="row">
+        <span>文字サイズ</span>
+        <span class="range"><input type="range" min="50" max="300" step="5" id="s-scale"><output id="s-scale-out"></output></span>
+      </div>
+      <button class="btn small ghost" id="s-reset">このサイトの設定をリセット</button>
+    </div>
+    <p class="note" id="unsupported" hidden>このページでは拡張機能を利用できません。</p>
+    <button class="btn primary wide" id="options">設定を開く</button>
+  </main>
+  <script src="../shared/core.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
