@@ -337,6 +337,11 @@
         buzz();
         beginGesture('touch', touch.lx, touch.ly);
         addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
+        // 描き始めるまでの猶予。この間はブラウザの長押しより UbiUp を優先する
+        if (S.gesture.drawWindowMs > 0) {
+          touch.inWindow = true;
+          touch.win = setTimeout(onDrawWindowEnd, S.gesture.drawWindowMs);
+        }
       }, S.gesture.longpressMs);
     }
   }
@@ -406,6 +411,38 @@
     }
     if (e.cancelable) e.preventDefault();
     moveGesture(t.clientX, t.clientY);
+    if (session && session.moved && touch.inWindow) {
+      // 描き始めたら猶予は不要（離すまでジェスチャー）
+      clearTimeout(touch.win);
+      touch.inWindow = false;
+    }
+  }
+
+  /** 猶予内に描き始めなかった */
+  function onDrawWindowEnd() {
+    if (!touch || !touch.armed || (session && session.moved)) return;
+    const { lx, ly, menuBlocked } = touch;
+    const overText = isOverText(lx, ly);
+    cancelTouch();
+    // ブラウザの長押しを止めていた場合は、代わりに指の位置の単語を選択する
+    if (menuBlocked && S.gesture.holdPriority === 'text' && overText) selectWordAt(lx, ly);
+    else hudHide();
+  }
+
+  function selectWordAt(x, y) {
+    const r = document.caretRangeFromPoint && document.caretRangeFromPoint(x, y);
+    if (!r) return;
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    try {
+      sel.modify('move', 'backward', 'word');
+      sel.modify('extend', 'forward', 'word');
+    } catch (e) { /* ignore */ }
+    if (hasSelection()) {
+      buzz();
+      hudMessage('文字を選択しました', 900);
+    }
   }
 
   function onTouchEnd(e) {
@@ -413,6 +450,7 @@
     const t = findTouch(e.changedTouches);
     if (!t) return;
     clearTimeout(touch.timer);
+    clearTimeout(touch.win);
     const armed = touch.armed;
     touch = null;
     if (!armed) return;
@@ -427,6 +465,7 @@
   function cancelTouch() {
     if (!touch) return;
     clearTimeout(touch.timer);
+    clearTimeout(touch.win);
     const armed = touch.armed;
     touch = null;
     if (armed && session && session.source === 'touch') endGesture(false);
@@ -504,6 +543,16 @@
     //  長押しで始まるジェスチャーが割り当て済みなら UbiUp を優先（リンク・画像などの上は設定に従う）
     const t = e.target && e.target.closest ? e.target : null;
     const onMenuTarget = t && t.closest(MENU_TARGET);
+    // 描き始めるまでの猶予中は UbiUp を優先（リンク・画像などの上は設定に従う）
+    if (touch.inWindow) {
+      if (S.gesture.menuOnLinks && onMenuTarget) {
+        cancelTouch();
+        return;
+      }
+      e.preventDefault();
+      touch.menuBlocked = true;
+      return;
+    }
     const keepSelect = S.gesture.holdPriority === 'text' && (isOverText(touch.lx, touch.ly) || hasSelection());
     if (U.hasHoldStart(S) && !(S.gesture.menuOnLinks && onMenuTarget) && !keepSelect) {
       e.preventDefault();
@@ -808,6 +857,11 @@
       hudMessage('このサイトのジェスチャーを無効にしました（ポップアップで戻せます）', 2200);
     },
     text_select: () => startSelectMode(),
+    copy_selection: () => {
+      const sel = String(window.getSelection ? window.getSelection() : '').trim();
+      if (sel) copyText(sel, '選択文字列をコピーしました');
+      else hudMessage('文字列が選択されていません');
+    },
     fab_toggle: () => {
       const visible = site().fab !== false;
       saveSite({ fab: visible ? false : undefined });

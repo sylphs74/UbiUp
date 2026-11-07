@@ -61,7 +61,8 @@
     });
     $$('output[data-for]').forEach((o) => {
       const v = getPath(o.dataset.for);
-      o.textContent = (o.dataset.for === 'font.lineHeight' && !v ? 'そのまま'
+      o.textContent = (o.dataset.for === 'gesture.drawWindowMs' ? (v ? (v / 1000).toFixed(1) + ' 秒' : 'ブラウザ標準')
+        : o.dataset.for === 'font.lineHeight' && !v ? 'そのまま'
         : o.dataset.for === 'font.letterSpacing' && !v ? 'そのまま'
           : v + (o.dataset.unit || ''));
     });

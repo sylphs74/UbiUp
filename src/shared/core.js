@@ -48,6 +48,7 @@
     { id: 'dark_toggle', group: 'ページ', label: '簡易ダークモードの切替', where: 'content' },
     { id: 'translate', group: 'ページ', label: 'ページを翻訳 (Google)', where: 'content' },
     { id: 'search_selection', group: 'ページ', label: '選択文字列を検索', where: 'content', param: 'url' },
+    { id: 'copy_selection', group: 'ページ', label: '選択文字列をコピー', where: 'content' },
     { id: 'text_select', group: 'ページ', label: '文字選択モード（10秒間 長押しで文字選択）', where: 'content' },
     { id: 'open_url', group: 'ページ', label: '指定 URL を開く', where: 'content', param: 'url' },
 
@@ -90,6 +91,7 @@
       edge: false, // 画面端から描き始める
       longpressMs: 300,
       holdMs: 500, // 描いている途中で指を止めたときに「長押し」とみなす時間
+      drawWindowMs: 1500, // 長押し後、描き始めるまでの猶予（0 = ブラウザの長押しまで）
       menuOnLinks: true, // リンク・画像・入力欄の上ではブラウザ標準の長押しメニューを優先
       // 長押し始まりのジェスチャーがあるときの、文字の上での長押し
       //   text  = 押し続けたら標準の文字選択（短く押して離せば UbiUp）

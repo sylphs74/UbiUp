@@ -57,6 +57,10 @@
           <span class="range"><input type="range" min="150" max="800" step="25" data-path="gesture.longpressMs"><output data-for="gesture.longpressMs" data-unit=" ms"></output></span>
         </label>
         <label class="row">
+          <span>長押し後に描き始めるまでの猶予<small>「長押し」と表示されてから、この時間内に描き始めればジェスチャーになります。0 にするとブラウザの長押し（約 0.4 秒）までになります</small></span>
+          <span class="range"><input type="range" min="0" max="5000" step="100" data-path="gesture.drawWindowMs"><output data-for="gesture.drawWindowMs" data-unit=""></output></span>
+        </label>
+        <label class="row">
           <span>途中の長押しの時間<small>描いている途中で指を止めたとき「長押し」とみなすまで</small></span>
           <span class="range"><input type="range" min="300" max="1200" step="50" data-path="gesture.holdMs"><output data-for="gesture.holdMs" data-unit=" ms"></output></span>
         </label>
@@ -67,7 +71,7 @@
             <option value="ubiup">常にジェスチャー</option>
           </select>
         </label>
-        <p class="note hold-help">「押し続けたら文字選択」では、文字の上で長押しして<b>すぐ離す・描く</b>とジェスチャー、<b>そのまま押し続ける</b>と通常の文字選択になります。余白や画像の上では常にジェスチャーです。押し続ける時間は Android の「長押しの時間」（ユーザー補助）の設定に従います。<br>「常にジェスチャー」でも、「文字選択モード」を割り当てたジェスチャーの後 10 秒間は長押しで文字を選択できます。</p>
+        <p class="note hold-help">「押し続けたら文字選択」では、文字の上で長押しして<b>猶予内に離す・描く</b>とジェスチャー、<b>猶予を過ぎても押し続ける</b>と指の位置の単語を選択します。猶予が 0 のときは、ブラウザの長押しの時点で通常の文字選択（選択ハンドル付き）になります。<br>「常にジェスチャー」でも、「文字選択モード」を割り当てたジェスチャーの後 10 秒間は長押しで通常の文字選択ができます。</p>
         <label class="row switch-row">
           <span>リンクや画像では長押しメニューを優先<small>長押しで始まるジェスチャーを登録しているとき、リンク・画像・入力欄の上ではブラウザ標準のメニューを出します</small></span>
           <input type="checkbox" class="switch" data-path="gesture.menuOnLinks">

@@ -178,9 +178,48 @@ function path2(...segs) {
         r.y = await page.evaluate(() => window.scrollY);
         return r;
       }
+      // 猶予（既定 1.5 秒）: ブラウザの長押しが来てもジェスチャーを続け、1.2 秒後に描き始めても動く
+      await page.evaluate(() => { window.__calls.length = 0; window.scrollTo(0, 0); });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pos.tx, y: pos.ty }] });
+      await sleep(450);
+      const winPrevented = await page.evaluate(([px, py]) => {
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: px, clientY: py });
+        document.elementFromPoint(px, py).dispatchEvent(ev);
+        return ev.defaultPrevented;
+      }, [pos.tx, pos.ty]);
+      await sleep(800);
+      for (const [x, yy] of path2([pos.tx + 150, pos.ty], [pos.tx - 20, pos.ty]).map(([x, yy], i) => [pos.tx - i * 15, yy])) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: yy }] });
+        await sleep(12);
+      }
+      await sleep(1000); // 猶予を過ぎても描いている間は続く
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      const late = await page.evaluate(() => window.__calls);
+      check('長押し後 1.2 秒経ってから描いてもジェスチャーになる（猶予 1.5 秒）', winPrevented === true && late.includes('back'), { winPrevented, late });
+
+      // 猶予を過ぎても動かさない（文字の上）→ 単語を選択
+      await page.evaluate(() => { window.__calls.length = 0; getSelection().removeAllRanges(); });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: pos.tx, y: pos.ty }] });
+      await sleep(450);
+      await page.evaluate(([px, py]) => {
+        document.elementFromPoint(px, py).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: px, clientY: py }));
+      }, [pos.tx, pos.ty]);
+      await sleep(1500);
+      const selText = await page.evaluate(() => String(getSelection()));
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      const after = await page.evaluate(() => window.__calls.length + window.__sent.length);
+      check('猶予を過ぎて押し続けると指の位置の単語を選択', selText.trim().length > 0 && after === 0, selText);
+      await page.evaluate(() => getSelection().removeAllRanges());
+
+      // 以降は猶予 0（ブラウザの長押しで判定）の挙動
+      s.gesture.drawWindowMs = 0;
+      await page.evaluate((st) => window.__setSettings(st), s);
+      await sleep(100);
       await page.evaluate(() => window.scrollTo(0, 300));
       const onText = await holdAndMenu(pos.tx, pos.ty);
-      check('文字の上で押し続けると標準の文字選択（UbiUp は取り消し）', onText.prevented === false && onText.userSelect !== 'none', onText);
+      check('猶予 0: 文字の上で押し続けると標準の文字選択（UbiUp は取り消し）', onText.prevented === false && onText.userSelect !== 'none', onText);
       const onBlank = await holdAndMenu(pos.bx, pos.by);
       check('余白で押し続けると UbiUp（長押しメニューを抑止）', onBlank.prevented === true, onBlank);
 
