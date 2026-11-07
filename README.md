@@ -109,4 +109,5 @@ npm run test:e2e         # E2E（スクリーンショットは tests/e2e/out/�
 npm run build            # dist/ubiup-<version>.zip を作成
 ```
 
-`v*` タグを push すると GitHub Actions が zip を作成し Release に添付します。`v0.1.0-beta.1` のように `-` を含むタグはプレリリースになります。リリースノートは `.github/release-notes/<タグ>.md` があればそれを使います。
+リリースは GitHub の Actions →「release」→「Run workflow」で、タグ名とプレリリースの有無を指定して作成します（スマホの GitHub アプリからも実行可）。zip のビルドと添付まで自動で行い、リリースノートは `.github/release-notes/<タグ>.md` があればそれを使います。
+手元から `v*` タグを push した場合も CI が zip を添付します（`-` を含むタグはプレリリース）。
