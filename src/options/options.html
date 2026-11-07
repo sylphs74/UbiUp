@@ -141,10 +141,23 @@
           <span>font-family<small>CSS の書式で指定（例: "Noto Sans JP", sans-serif）</small></span>
           <input type="text" data-path="font.family" placeholder='"Noto Sans JP", sans-serif' autocapitalize="off" spellcheck="false">
         </label>
-        <label class="row switch-row">
+        <label class="row switch-row" id="webfont-row">
           <span>Web フォントを読み込む<small>Google Fonts から取得します。サイトのセキュリティ設定によっては読み込めません</small></span>
           <input type="checkbox" class="switch" data-path="font.loadWebFont">
         </label>
+      </div>
+
+      <div class="card">
+        <h2>自分のフォント</h2>
+        <p class="note">端末に保存したフォントファイル（.ttf / .otf / .woff / .woff2）を取り込んで使えます。取り込んだフォントは上の「フォント」から選べます。</p>
+        <ul class="ufonts" id="ufonts"></ul>
+        <label class="btn primary wide file" id="ufont-file-btn">フォントファイルを追加<input type="file" id="ufont-file" accept=".ttf,.otf,.woff,.woff2,.ttc,font/ttf,font/otf,font/woff,font/woff2,font/collection,application/font-woff,application/x-font-ttf,application/octet-stream" multiple></label>
+        <div class="url-import">
+          <input type="url" id="ufont-url" placeholder="https://example.com/font.woff2" autocapitalize="off" spellcheck="false">
+          <button class="btn" id="ufont-url-btn">URL から追加</button>
+        </div>
+        <p class="note" id="ufont-status" hidden></p>
+        <p class="note">サイトのセキュリティ設定に関係なく表示できます。日本語フォントは 10MB を超えることがあり、ページを開くたびの読み込みが少し重くなります（woff2 形式がおすすめ）。フォントの利用規約もご確認ください。</p>
       </div>
 
       <div class="card">

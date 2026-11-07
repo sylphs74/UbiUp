@@ -735,8 +735,44 @@
     return parts.join('\n');
   }
 
+  // ユーザーが読み込んだフォント（FontFace にバイナリを直接渡すのでサイトの CSP の影響を受けない）
+  const userFaces = new Map(); // id -> FontFace | 'loading' | 'error'
+
+  function base64ToBuffer(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out.buffer;
+  }
+
+  async function ensureUserFont(id) {
+    // 使わなくなったフォントは外す
+    for (const [k, face] of userFaces) {
+      if (k !== id && typeof face === 'object') {
+        try { document.fonts.delete(face); } catch (e) { /* ignore */ }
+        userFaces.delete(k);
+      }
+    }
+    if (!id || userFaces.has(id)) return;
+    userFaces.set(id, 'loading');
+    try {
+      const key = U.userFontKey(id);
+      const r = await chrome.storage.local.get(key);
+      if (!r[key]) throw new Error('font data not found');
+      const face = new FontFace(U.userFontFamily(id), base64ToBuffer(r[key]), { display: 'swap' });
+      await face.load();
+      if (userFaces.get(id) !== 'loading') return; // 途中で切り替えられた
+      document.fonts.add(face);
+      userFaces.set(id, face);
+    } catch (e) {
+      userFaces.set(id, 'error');
+      console.warn('[UbiUp] フォントを読み込めませんでした', e);
+    }
+  }
+
   function applyFontFace() {
     const active = fontActive();
+    ensureUserFont(active ? U.userFontId(S.font.preset) : '');
     if (active) {
       const css = buildFontCss();
       if (css) styleTag(FONT_STYLE_ID).textContent = css;

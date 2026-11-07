@@ -53,6 +53,7 @@
   }
 
   function renderFields() {
+    renderFontPresets();
     $$('[data-path]').forEach((el) => {
       const v = getPath(el.dataset.path);
       if (el.type === 'checkbox') el.checked = !!v;
@@ -65,6 +66,7 @@
           : v + (o.dataset.unit || ''));
     });
     $('#font-family-row').hidden = S.font.preset !== 'custom';
+    $('#webfont-row').hidden = U.isUserPreset(S.font.preset);
     renderPreview();
   }
 
@@ -77,6 +79,7 @@
         else v = el.value;
         setPath(el.dataset.path, v);
         renderFields();
+        if (el.dataset.path === 'font.preset') renderUserFonts();
         save();
       };
       el.addEventListener(el.type === 'range' || el.type === 'text' ? 'input' : 'change', handler);
@@ -86,13 +89,190 @@
   // ------------------------------------------------------------ font
   function renderFontPresets() {
     const sel = $('#font-preset');
+    const sig = JSON.stringify(S.font.userFonts.map((f) => [f.id, f.name]));
+    if (sel.dataset.sig === sig) return;
+    sel.dataset.sig = sig;
     sel.innerHTML = '';
-    for (const p of U.FONT_PRESETS) {
+    const add = (parent, value, label) => {
       const o = document.createElement('option');
-      o.value = p.id;
-      o.textContent = p.label;
-      sel.appendChild(o);
+      o.value = value;
+      o.textContent = label;
+      parent.appendChild(o);
+    };
+    if (S.font.userFonts.length) {
+      const g = document.createElement('optgroup');
+      g.label = '自分のフォント';
+      for (const f of S.font.userFonts) add(g, 'user:' + f.id, f.name);
+      sel.appendChild(g);
     }
+    const g2 = document.createElement('optgroup');
+    g2.label = '標準';
+    for (const p of U.FONT_PRESETS) add(g2, p.id, p.label);
+    sel.appendChild(g2);
+  }
+
+  // ------------------------------------------------------------ user fonts
+  const faceCache = new Map(); // id -> Promise<FontFace>
+
+  function bufferToBase64(bytes) {
+    let bin = '';
+    const CH = 0x8000;
+    for (let i = 0; i < bytes.length; i += CH) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+    return btoa(bin);
+  }
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function fmtSize(n) {
+    return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+
+  /** 設定画面内で使うために FontFace を登録（プレビュー・一覧表示用） */
+  function loadFace(id) {
+    if (!faceCache.has(id)) {
+      faceCache.set(id, (async () => {
+        const key = U.userFontKey(id);
+        const r = await chrome.storage.local.get(key);
+        if (!r[key]) throw new Error('missing');
+        const face = new FontFace(U.userFontFamily(id), base64ToBytes(r[key]).buffer);
+        await face.load();
+        document.fonts.add(face);
+        return face;
+      })().catch((e) => {
+        faceCache.delete(id);
+        throw e;
+      }));
+    }
+    return faceCache.get(id);
+  }
+
+  function setStatus(text, error) {
+    const el = $('#ufont-status');
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('error', !!error);
+  }
+
+  const MAX_FONT = 40 * 1048576;
+
+  async function importFont(bytes, fileName) {
+    const fmt = U.sniffFontFormat(bytes);
+    if (!fmt) throw new Error('フォントファイルとして認識できません（.ttf / .otf / .woff / .woff2 に対応）');
+    if (bytes.length > MAX_FONT) throw new Error(`ファイルが大きすぎます（${fmtSize(bytes.length)}、上限 40 MB）`);
+    // ブラウザで実際に読めるか確認
+    try {
+      await new FontFace('ubiup-check-' + Date.now(), bytes.slice().buffer).load();
+    } catch (e) {
+      throw new Error('このフォントは読み込めませんでした（壊れているか未対応の形式です）');
+    }
+    const base = String(fileName || 'font').replace(/[?#].*$/, '').split('/').pop().replace(/\.[a-z0-9]+$/i, '');
+    const name = (fmt === 'ttf' || fmt === 'otf' || fmt === 'ttc' ? U.readFontName(bytes) : '') || decodeURIComponent(base) || 'フォント';
+    const id = U.newFontId();
+    await chrome.storage.local.set({ [U.userFontKey(id)]: bufferToBase64(bytes) });
+    S.font.userFonts.push({ id, name, format: fmt, size: bytes.length, added: Date.now() });
+    S.font.preset = 'user:' + id;
+    S.font.enabled = true;
+    renderFields();
+    renderUserFonts();
+    await save(true);
+    return name;
+  }
+
+  async function runImport(task) {
+    $('#ufont-file-btn').classList.add('busy');
+    setStatus('読み込み中…');
+    try {
+      const names = await task();
+      setStatus(`「${names.join('」「')}」を追加しました`);
+    } catch (e) {
+      setStatus(e.message || String(e), true);
+    } finally {
+      $('#ufont-file-btn').classList.remove('busy');
+    }
+  }
+
+  function renderUserFonts() {
+    const ul = $('#ufonts');
+    ul.innerHTML = '';
+    for (const f of S.font.userFonts) {
+      const li = document.createElement('li');
+      li.className = 'ufont' + (S.font.preset === 'user:' + f.id ? ' current' : '');
+      li.innerHTML = `<div class="uname"></div><div class="umeta"></div>
+        <div class="uactions"><button class="btn small use">使う</button><button class="btn small ghost ren">名前</button><button class="btn small ghost del">削除</button></div>`;
+      const nm = $('.uname', li);
+      nm.textContent = f.name;
+      $('.umeta', li).textContent = `${f.format.toUpperCase()}・${fmtSize(f.size)}`;
+      loadFace(f.id).then(() => { nm.style.fontFamily = `"${U.userFontFamily(f.id)}", sans-serif`; })
+        .catch(() => { $('.umeta', li).textContent += '・データがありません'; });
+      $('.use', li).addEventListener('click', () => {
+        S.font.preset = 'user:' + f.id;
+        S.font.enabled = true;
+        renderFields();
+        renderUserFonts();
+        save(true);
+      });
+      $('.ren', li).addEventListener('click', () => {
+        const v = prompt('表示名', f.name);
+        if (v === null || !v.trim()) return;
+        f.name = v.trim();
+        renderFields();
+        renderUserFonts();
+        save(true);
+      });
+      $('.del', li).addEventListener('click', async () => {
+        if (!confirm(`「${f.name}」を削除しますか？`)) return;
+        S.font.userFonts = S.font.userFonts.filter((x) => x.id !== f.id);
+        if (S.font.preset === 'user:' + f.id) S.font.preset = 'sans';
+        await chrome.storage.local.remove(U.userFontKey(f.id));
+        faceCache.delete(f.id);
+        renderFields();
+        renderUserFonts();
+        save(true);
+      });
+      ul.appendChild(li);
+    }
+  }
+
+  function bindUserFonts() {
+    $('#ufont-file').addEventListener('change', (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      if (!files.length) return;
+      runImport(async () => {
+        const names = [];
+        for (const f of files) {
+          try {
+            names.push(await importFont(new Uint8Array(await f.arrayBuffer()), f.name));
+          } catch (err) {
+            throw new Error(`${f.name}: ${err.message}`);
+          }
+        }
+        return names;
+      });
+    });
+    $('#ufont-url-btn').addEventListener('click', () => {
+      const url = $('#ufont-url').value.trim();
+      if (!U.isSafeUrl(url) || !/^https?:/.test(url)) {
+        setStatus('http(s) の URL を入力してください', true);
+        return;
+      }
+      runImport(async () => {
+        let res;
+        try {
+          res = await fetch(url);
+        } catch (e) {
+          throw new Error('ダウンロードできませんでした');
+        }
+        if (!res.ok) throw new Error(`ダウンロードできませんでした（HTTP ${res.status}）`);
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        const name = await importFont(bytes, url);
+        $('#ufont-url').value = '';
+        return [name];
+      });
+    });
   }
   function renderPreview() {
     const box = $('#font-preview');
@@ -109,6 +289,8 @@
       }
       if (l.href !== href) l.href = href;
     }
+    const uid = U.userFontId(f.preset);
+    if (uid) loadFace(uid).catch(() => {});
     box.style.fontFamily = U.fontFamilyOf(f) || '';
     box.style.fontSize = (16 * f.scale) / 100 + 'px';
     box.style.lineHeight = f.lineHeight > 0 ? String(f.lineHeight) : '';
@@ -328,7 +510,10 @@
       const f = e.target.files && e.target.files[0];
       if (!f) return;
       try {
-        S = U.normalizeSettings(JSON.parse(await f.text()));
+        const data = JSON.parse(await f.text());
+        // フォント本体は書き出しに含まれないため、この端末のフォント一覧を引き継ぐ
+        if (data && data.font) data.font.userFonts = S.font.userFonts;
+        S = U.normalizeSettings(data);
         renderAll();
         await save(true);
         toast('読み込みました');
@@ -338,7 +523,9 @@
       e.target.value = '';
     });
     $('#reset-all').addEventListener('click', () => {
-      if (!confirm('すべての設定を初期状態に戻しますか？')) return;
+      if (!confirm('すべての設定を初期状態に戻しますか？（取り込んだフォントも削除されます）')) return;
+      chrome.storage.local.remove(S.font.userFonts.map((x) => U.userFontKey(x.id)));
+      faceCache.clear();
       S = U.normalizeSettings({});
       renderAll();
       save(true);
@@ -372,18 +559,19 @@
     renderFields();
     renderBindings();
     renderSites();
+    renderUserFonts();
   }
 
   // ------------------------------------------------------------ init
   (async function init() {
     $('#ver').textContent = 'v' + chrome.runtime.getManifest().version;
-    renderFontPresets();
     await load();
     renderAll();
     bindFields();
     bindRecorder();
     bindTestPad();
     bindBackup();
+    bindUserFonts();
     bindTabs();
     $('#add-binding').addEventListener('click', () => openRecorder(-1));
   })();

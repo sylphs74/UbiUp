@@ -24,7 +24,10 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-          CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")" npm run test:e2e
+          sudo apt-get install -y --no-install-recommends fonts-dejavu-core
+          export CHROME_PATH="$(node -p "require('playwright').chromium.executablePath()")"
+          npm run test:e2e
+          npm run test:ext
       - name: Build zip
         id: zip
         run: echo "path=$(bash scripts/build.sh)" >> "$GITHUB_OUTPUT"

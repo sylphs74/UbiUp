@@ -131,7 +131,10 @@
       lineHeight: 0, // 0 = 変更しない
       letterSpacing: 0, // em * 100（0 = 変更しない）
       excludeCode: true,
-      keepIcons: true
+      keepIcons: true,
+      // ユーザーが読み込んだフォント（本体は storage.local の "ufont:<id>" に base64 で保存）
+      // { id, name, format, size, added }
+      userFonts: []
     },
     // host → { gesture?: bool, font?: bool, scale?: number, fab?: bool }
     sites: {}
@@ -167,6 +170,11 @@
       .filter((b) => b && typeof b.g === 'string' && /^[UDLR]+$/.test(b.g) && ACTION_MAP[b.action])
       .map((b) => ({ g: b.g, action: b.action, param: b.param || '', newTab: !!b.newTab }));
     if (!isPlainObject(s.sites)) s.sites = {};
+    if (!Array.isArray(s.font.userFonts)) s.font.userFonts = [];
+    s.font.userFonts = s.font.userFonts
+      .filter((f) => f && typeof f.id === 'string' && /^[a-z0-9]+$/.test(f.id))
+      .map((f) => ({ id: f.id, name: String(f.name || f.id), format: String(f.format || ''), size: +f.size || 0, added: +f.added || 0 }));
+    if (isUserPreset(s.font.preset) && !s.font.userFonts.some((f) => 'user:' + f.id === s.font.preset)) s.font.preset = 'sans';
     s.version = VERSION;
     return s;
   }
@@ -265,7 +273,94 @@
     }
   }
 
+  // ---- ユーザーフォント
+  const USER_FONT_PREFIX = 'ufont:';
+  const FONT_EXT = { ttf: 'truetype', otf: 'opentype', woff: 'woff', woff2: 'woff2', ttc: 'collection' };
+  function isUserPreset(preset) {
+    return typeof preset === 'string' && preset.startsWith('user:');
+  }
+  function userFontId(preset) {
+    return isUserPreset(preset) ? preset.slice(5) : '';
+  }
+  function userFontKey(id) {
+    return USER_FONT_PREFIX + id;
+  }
+  /** ページ側で使う CSS ファミリー名（サイトのフォント名と衝突しないよう固有名にする） */
+  function userFontFamily(id) {
+    return 'UbiUp User ' + id;
+  }
+  function newFontId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+  /** ファイル先頭のシグネチャから形式を判定 */
+  function sniffFontFormat(bytes) {
+    if (!bytes || bytes.length < 4) return '';
+    const tag = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (tag === 'wOFF') return 'woff';
+    if (tag === 'wOF2') return 'woff2';
+    if (tag === 'OTTO') return 'otf';
+    if (tag === 'ttcf') return 'ttc';
+    if (tag === 'true' || (bytes[0] === 0 && bytes[1] === 1 && bytes[2] === 0 && bytes[3] === 0)) return 'ttf';
+    return '';
+  }
+
+  /**
+   * TrueType / OpenType の name テーブルからファミリー名を読む（日本語名を優先）。
+   * WOFF / WOFF2 は圧縮されているため対象外（呼び出し側でファイル名を使う）。
+   */
+  function readFontName(bytes) {
+    try {
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      let base = 0;
+      const sig = dv.getUint32(0);
+      if (sig === 0x74746366) base = dv.getUint32(12); // ttcf → 先頭のフォント
+      const numTables = dv.getUint16(base + 4);
+      let nameOff = -1;
+      for (let i = 0; i < numTables; i++) {
+        const rec = base + 12 + i * 16;
+        if (dv.getUint32(rec) === 0x6e616d65) nameOff = dv.getUint32(rec + 8); // 'name'
+      }
+      if (nameOff < 0) return '';
+      const count = dv.getUint16(nameOff + 2);
+      const strOff = nameOff + dv.getUint16(nameOff + 4);
+      const found = {};
+      for (let i = 0; i < count; i++) {
+        const r = nameOff + 6 + i * 12;
+        const platform = dv.getUint16(r);
+        const encoding = dv.getUint16(r + 2);
+        const lang = dv.getUint16(r + 4);
+        const nameId = dv.getUint16(r + 6);
+        const len = dv.getUint16(r + 8);
+        const off = dv.getUint16(r + 10);
+        if (nameId !== 1 && nameId !== 16) continue;
+        let str = '';
+        if (platform === 3 || platform === 0) {
+          for (let k = 0; k + 1 < len; k += 2) str += String.fromCharCode(dv.getUint16(strOff + off + k));
+        } else if (platform === 1 && encoding === 0) {
+          for (let k = 0; k < len; k++) str += String.fromCharCode(dv.getUint8(strOff + off + k));
+        } else {
+          continue;
+        }
+        str = str.replace(/\0/g, '').trim();
+        if (!str) continue;
+        // 優先度: 16(Typographic) > 1、日本語(0x411) > 英語(0x409) > その他
+        const score = (nameId === 16 ? 10 : 0) + (platform === 3 && lang === 0x411 ? 3 : platform === 3 && lang === 0x409 ? 2 : 1);
+        if (!found.score || score > found.score) {
+          found.score = score;
+          found.name = str;
+        }
+      }
+      return found.name || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
   function fontFamilyOf(font) {
+    if (isUserPreset(font.preset)) {
+      const id = userFontId(font.preset);
+      return `"${userFontFamily(id)}", sans-serif`;
+    }
     if (font.preset === 'custom' || !font.preset) return (font.family || '').trim();
     const p = FONT_PRESETS.find((x) => x.id === font.preset);
     return p ? p.family : '';
@@ -300,7 +395,15 @@
     expandTemplate,
     isSafeUrl,
     fontFamilyOf,
-    webFontOf
+    webFontOf,
+    FONT_EXT,
+    isUserPreset,
+    userFontId,
+    userFontKey,
+    userFontFamily,
+    newFontId,
+    sniffFontFormat,
+    readFontName
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -52,7 +52,8 @@ Sleipnir のジェスチャー操作をイメージしています。表示中�
 
 ### フォント
 
-- フォント: 端末標準のゴシック / 明朝 / 等幅、Web フォント（Noto Sans JP、BIZ UDPゴシック、BIZ UDP明朝、Zen 角ゴシック New、Zen 丸ゴシック、M PLUS Rounded 1c、しっぽり明朝、Klee One）、または font-family の自由入力
+- フォント: 端末標準のゴシック / 明朝 / 等幅、Web フォント（Noto Sans JP、BIZ UDPゴシック、BIZ UDP明朝、Zen 角ゴシック New、Zen 丸ゴシック、M PLUS Rounded 1c、しっぽり明朝、Klee One）、font-family の自由入力
+- **自分のフォント**: 端末のフォントファイル（.ttf / .otf / .woff / .woff2 / .ttc）や URL から取り込んで使用。フォント名はファイルから自動で読み取り、表示名の変更・削除も可能
 - 文字サイズ（50〜300%）: 「文字だけ拡大」または「ページ全体を拡大」
 - 行間・字間
 - コード（pre / code）とアイコンフォントは変更しないよう保護
@@ -73,7 +74,9 @@ PC 版 Vivaldi / Chrome は `vivaldi://extensions` / `chrome://extensions` か�
 - ブラウザの内部ページ（`vivaldi://` など）や拡張機能ストアのページでは動作しません
 - 長押しで始める場合、端末の「長押しの時間」より短い設定にしてください（既定 300 ms）
 - 画面端トリガーは、Android のジェスチャーナビゲーション（端からの「戻る」）と競合することがあります
-- Web フォントは Google Fonts から読み込みます。サイトのセキュリティ設定（CSP）によっては読み込めず、端末標準フォントで表示されます
+- Web フォント（プリセット）は Google Fonts から読み込みます。サイトのセキュリティ設定（CSP）によっては読み込めず、端末標準フォントで表示されます
+- 自分のフォントは拡張機能内に保存し、ページを開くたびに読み込みます。CSP の影響は受けませんが、大きなフォント（日本語フォントは 10〜25MB 程度）ほど表示までに時間がかかります。woff2 形式やサブセット化したフォントがおすすめです
+- 設定の書き出し（JSON）にフォント本体は含まれません。別の端末では改めて取り込んでください
 - 「文字だけ拡大」は各要素の文字サイズを上書きする方式です。レイアウトが崩れるサイトでは「ページ全体を拡大」をお試しください
 - 「閉じたタブを開き直す」は `sessions` API が使えない環境では UbiUp 自身が記録した URL から開き直します（戻る履歴は復元されません）
 
@@ -81,12 +84,12 @@ PC 版 Vivaldi / Chrome は `vivaldi://extensions` / `chrome://extensions` か�
 
 | 権限 | 用途 |
 |---|---|
-| `storage` | 設定の保存 |
+| `storage` / `unlimitedStorage` | 設定と取り込んだフォントの保存 |
 | `tabs` | タブ操作、ポップアップでのサイト判定、閉じたタブの記録 |
 | `sessions` | 閉じたタブの復元 |
-| すべてのサイトへのアクセス | ジェスチャー認識とフォント適用のため |
+| すべてのサイトへのアクセス | ジェスチャー認識とフォント適用、URL からのフォント取り込み |
 
-通信は Web フォント読み込み時の Google Fonts のみです。閲覧情報を外部に送信しません。
+通信は Web フォント（プリセット）読み込み時の Google Fonts と、URL からフォントを取り込むときのみです。閲覧情報を外部に送信しません。
 
 ## 開発
 
@@ -100,12 +103,14 @@ src/
 tests/
   core.test.js        認識器などのユニットテスト
   e2e/run.cjs         Android 端末エミュレーション + タッチ入力の E2E テスト
+  e2e/extension.cjs   拡張機能として実際に読み込んだ状態の E2E テスト
 ```
 
 ```sh
 npm test                 # ユニットテスト
 npm install && npx playwright install chromium
 npm run test:e2e         # E2E（スクリーンショットは tests/e2e/out/）
+npm run test:ext         # 拡張機能として読み込んだ E2E（Chromium / Chrome for Testing が必要）
 npm run build            # dist/ubiup-<version>.zip を作成
 ```
 

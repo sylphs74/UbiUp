@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "UbiUp",
   "short_name": "UbiUp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "スマートフォン向けタッチジェスチャー拡張。指で描いたジェスチャーに任意の機能を割り当て、ページのフォントも変更できます。",
   "icons": {
     "16": "icons/icon16.png",
@@ -10,7 +10,8 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "permissions": ["storage", "tabs", "sessions"],
+  "permissions": ["storage", "unlimitedStorage", "tabs", "sessions"],
+  "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "src/background.js"
   },

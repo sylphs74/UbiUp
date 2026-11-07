@@ -86,3 +86,37 @@ test('フォント指定の解決', () => {
   assert.strictEqual(U.webFontOf({ preset: 'custom', family: '"Kosugi Maru", sans-serif', loadWebFont: true }), 'Kosugi Maru');
   assert.strictEqual(U.webFontOf({ preset: 'custom', family: 'sans-serif', loadWebFont: true }), '');
 });
+
+const fs = require('fs');
+const FONT_SAMPLES = [
+  ['/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf', 'ttf', /DejaVu Sans Mono/],
+  ['/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc', 'ttc', /Noto|源/]
+];
+for (const [file, fmt, re] of FONT_SAMPLES) {
+  test(`ユーザーフォント: 形式判定と名前の読み取り (${file.split('/').pop()})`, { skip: !fs.existsSync(file) && '端末にフォントなし' }, () => {
+    const bytes = new Uint8Array(fs.readFileSync(file));
+    assert.strictEqual(U.sniffFontFormat(bytes), fmt);
+    assert.match(U.readFontName(bytes), re);
+  });
+}
+
+test('ユーザーフォント: 形式判定（WOFF/WOFF2/不正）', () => {
+  const b = (s) => new Uint8Array([...s].map((c) => c.charCodeAt(0)));
+  assert.strictEqual(U.sniffFontFormat(b('wOF2xxxx')), 'woff2');
+  assert.strictEqual(U.sniffFontFormat(b('wOFFxxxx')), 'woff');
+  assert.strictEqual(U.sniffFontFormat(b('OTTOxxxx')), 'otf');
+  assert.strictEqual(U.sniffFontFormat(b('<html>')), '');
+  assert.strictEqual(U.readFontName(b('garbage')), '');
+});
+
+test('ユーザーフォント: 設定の解決と不整合の補正', () => {
+  const s = U.normalizeSettings({ font: { preset: 'user:abc123', userFonts: [{ id: 'abc123', name: '私の字', format: 'ttf', size: 10 }] } });
+  assert.strictEqual(U.fontFamilyOf(s.font), '"UbiUp User abc123", sans-serif');
+  assert.strictEqual(U.webFontOf(s.font), '');
+  // 一覧に無いフォントを指していたら標準に戻す
+  const t = U.normalizeSettings({ font: { preset: 'user:gone', userFonts: [] } });
+  assert.strictEqual(t.font.preset, 'sans');
+  // 不正な id は除外
+  const u = U.normalizeSettings({ font: { userFonts: [{ id: '../x' }, { id: 'ok1', name: 'A' }] } });
+  assert.deepStrictEqual(u.font.userFonts.map((f) => f.id), ['ok1']);
+});

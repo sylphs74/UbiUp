@@ -1,0 +1,210 @@
+/*
+ * 実際に拡張機能として読み込んだ状態での E2E テスト（Chrome for Testing / Chromium が必要）
+ *   - 設定画面からのフォントファイル取り込み → ページへの適用（isolated world → ページの document.fonts）
+ *   - 厳しい CSP のページでもユーザーフォント・文字サイズが効くこと
+ *   - background のタブ操作（新しいタブ / 閉じる / 開き直す）
+ *
+ *   実行: NODE_PATH=$(npm root -g) node tests/e2e/extension.cjs
+ */
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { chromium, devices } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '../..');
+const OUT = path.join(ROOT, 'tests/e2e/out');
+fs.mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+function check(name, ok, detail) {
+  results.push({ name, ok: !!ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? '  — ' + JSON.stringify(detail) : ''}`);
+}
+
+const MONO = '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf';
+const CJK = ['/usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc', '/usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc'].find((f) => fs.existsSync(f));
+
+const PAGE = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSP テスト</title></head><body>
+<p id="p1" style="font-family: Georgia, serif">本文テキスト WWWWiiii</p>
+${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
+</body></html>`;
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ubiup-'));
+  const ctx = await chromium.launchPersistentContext(dir, {
+    executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+    headless: true,
+    ...devices['Pixel 7'],
+    args: [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`]
+  });
+  try {
+    // 厳しい CSP（インライン style・外部フォント禁止）
+    await ctx.route('https://strict.test/**', (r) => r.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'Content-Security-Policy': "default-src 'none'; style-src 'self'; font-src 'none'" },
+      body: PAGE
+    }));
+    let sw = ctx.serviceWorkers()[0];
+    if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10000 });
+    const extId = new URL(sw.url()).host;
+    check('拡張機能を読み込み', !!extId, extId);
+    await sleep(500);
+    for (const p of ctx.pages()) if (p.url().includes('options.html')) await p.close(); // 初回に開く設定画面
+
+    // ---------------------------------------------------------------- 設定画面でフォント取り込み
+    const opt = await ctx.newPage();
+    const optErrors = [];
+    opt.on('pageerror', (e) => optErrors.push(String(e)));
+    await opt.goto(`chrome-extension://${extId}/src/options/options.html#font`);
+    await opt.waitForSelector('#ufont-file', { state: 'attached' });
+
+    let cjkName = null;
+    if (CJK) {
+      const t0 = Date.now();
+      await opt.setInputFiles('#ufont-file', CJK);
+      await opt.waitForFunction(() => /追加しました|できません|大きすぎ/.test(document.querySelector('#ufont-status').textContent), null, { timeout: 60000 });
+      const st = await opt.textContent('#ufont-status');
+      cjkName = st;
+      check(`日本語フォント（${(fs.statSync(CJK).size / 1048576).toFixed(0)}MB）を取り込み: ${Date.now() - t0}ms`, /追加しました/.test(st), st);
+    }
+    await opt.setInputFiles('#ufont-file', MONO);
+    await opt.waitForFunction(() => /DejaVu Sans Mono」を追加しました/.test(document.querySelector('#ufont-status').textContent), null, { timeout: 30000 });
+    const settings = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings);
+    const mono = settings.font.userFonts.find((f) => /Mono/.test(f.name));
+    check('フォント名をファイルから読み取り・選択状態に', mono && settings.font.preset === 'user:' + mono.id && settings.font.enabled, { fonts: settings.font.userFonts.map((f) => f.name), preset: settings.font.preset });
+    await opt.waitForTimeout(500);
+    await opt.screenshot({ path: path.join(OUT, 'options-userfont.png'), fullPage: true });
+
+    // 不正なファイル
+    const bogus = path.join(dir, 'bogus.ttf');
+    fs.writeFileSync(bogus, '<html>not a font</html>');
+    await opt.setInputFiles('#ufont-file', bogus);
+    await opt.waitForFunction(() => document.querySelector('#ufont-status').classList.contains('error'));
+    check('フォントでないファイルは拒否', true, await opt.textContent('#ufont-status'));
+
+    // 文字サイズ 150% も設定
+    await sw.evaluate(async () => {
+      const r = await chrome.storage.local.get('settings');
+      r.settings.font.scale = 150;
+      await chrome.storage.local.set({ settings: r.settings });
+    });
+
+    // ---------------------------------------------------------------- CSP の厳しいページで適用
+    const page = await ctx.newPage();
+    const t1 = Date.now();
+    await page.goto('https://strict.test/a');
+    const fam = `UbiUp User ${mono.id}`;
+    await page.waitForFunction((f) => [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'), fam, { timeout: 10000 }).catch(() => {});
+    const r = await page.evaluate((f) => {
+      const p = document.getElementById('p1');
+      const cs = getComputedStyle(p);
+      const probe = document.createElement('span');
+      probe.textContent = 'WWWWiiii';
+      p.appendChild(probe);
+      const w = probe.getBoundingClientRect().width;
+      return {
+        family: cs.fontFamily,
+        size: cs.fontSize,
+        loaded: [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'),
+        check: document.fonts.check(`16px "${f}"`),
+        // 等幅なら W と i の幅が同じ → 8 文字 × 0.602em × 24px ≒ 115.6px
+        width: Math.round(w * 10) / 10
+      };
+    }, fam);
+    check(`厳しい CSP のページでもユーザーフォントを登録（${Date.now() - t1}ms）`, r.loaded && r.check, r);
+    check('ページ本文にユーザーフォントを適用', r.family.includes(fam), r.family);
+    check('実際に等幅（DejaVu Sans Mono）で描画', Math.abs(r.width - 115.6) < 3, r.width);
+    check('厳しい CSP のページでも文字サイズ 150%', r.size === '24px', r.size);
+    await page.screenshot({ path: path.join(OUT, 'csp-userfont.png') });
+
+    // ---------------------------------------------------------------- background のタブ操作
+    const cdp = await ctx.newCDPSession(page);
+    async function gesture(points) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: points[0][0], y: points[0][1] }] });
+      await sleep(420);
+      for (const [x, y] of points.slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        await sleep(12);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(600);
+    }
+    const line = (pts) => {
+      const out = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        for (let k = 1; k <= 8; k++) out.push([pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * k) / 8, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * k) / 8]);
+      }
+      return out;
+    };
+    await page.bringToFront();
+    const tabsBefore = await sw.evaluate(async () => (await chrome.tabs.query({})).length);
+    await gesture(line([[200, 450], [200, 620], [200, 450]])); // ↓↑ = 新しいタブ
+    const tabsAfterNew = await sw.evaluate(async () => (await chrome.tabs.query({})).length);
+    check('↓↑ で新しいタブ（background 経由）', tabsAfterNew === tabsBefore + 1, [tabsBefore, tabsAfterNew]);
+
+    await page.bringToFront();
+    await sw.evaluate(async () => {
+      const [t] = await chrome.tabs.query({ url: 'https://strict.test/*' });
+      await chrome.tabs.update(t.id, { active: true });
+    });
+    await gesture(line([[200, 400], [200, 560], [360, 560]])); // ↓→ = タブを閉じる
+    const closed = await sw.evaluate(async () => (await chrome.tabs.query({ url: 'https://strict.test/*' })).length);
+    check('↓→ でタブを閉じる', closed === 0, closed);
+
+    // 開き直す（ジェスチャーを描くタブとして別のページを用意）
+    const p2 = await ctx.newPage();
+    await p2.goto('https://strict.test/b');
+    await sleep(500);
+    const cdp2 = await ctx.newCDPSession(p2);
+    await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 400 }] });
+    await sleep(420);
+    for (const [x, y] of line([[200, 400], [200, 560], [40, 560]]).slice(1)) {
+      await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+      await sleep(12);
+    }
+    await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(1200);
+    const reopened = await sw.evaluate(async () => (await chrome.tabs.query({})).map((t) => t.url));
+    check('↓← で閉じたタブを開き直す', reopened.includes('https://strict.test/a'), reopened);
+
+    // ---------------------------------------------------------------- 削除
+    await opt.bringToFront();
+    opt.on('dialog', (d) => d.accept());
+    const before = await sw.evaluate(async (k) => !!(await chrome.storage.local.get(k))[k], 'ufont:' + mono.id);
+    await opt.locator('.ufont', { hasText: 'DejaVu Sans Mono' }).locator('.del').click();
+    await sleep(500);
+    const after = await sw.evaluate(async (k) => {
+      const s = (await chrome.storage.local.get('settings')).settings;
+      return { data: !!(await chrome.storage.local.get(k))[k], preset: s.font.preset, n: s.font.userFonts.length };
+    }, 'ufont:' + mono.id);
+    check('フォントを削除するとデータも消える', before && !after.data && !after.preset.includes(mono.id), after);
+    // 大きな日本語フォントをページで使ったときの所要時間
+    if (CJK) {
+      const cjk = await sw.evaluate(async () => {
+        const r = await chrome.storage.local.get('settings');
+        const f = r.settings.font.userFonts.find((x) => /CJK/.test(x.name));
+        r.settings.font.preset = 'user:' + f.id;
+        await chrome.storage.local.set({ settings: r.settings });
+        return f.id;
+      });
+      const pg = await ctx.newPage();
+      const t = Date.now();
+      await pg.goto('https://strict.test/c');
+      const ok = await pg.waitForFunction((f) => [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'), `UbiUp User ${cjk}`, { timeout: 20000 }).then(() => true, () => false);
+      check(`日本語フォント（25MB）をページに適用: ${Date.now() - t}ms`, ok);
+      await pg.screenshot({ path: path.join(OUT, 'csp-cjkfont.png') });
+    }
+    check('設定画面: スクリプトエラーなし', optErrors.length === 0, optErrors);
+  } finally {
+    await ctx.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  const failed = results.filter((x) => !x.ok);
+  console.log(`\n${results.length - failed.length}/${results.length} passed`);
+  process.exit(failed.length ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
