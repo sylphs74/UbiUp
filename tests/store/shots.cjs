@@ -11,13 +11,15 @@ const path = require('path');
 const { chromium, devices } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '../..');
-const RAW = path.join(ROOT, 'tests/store/raw');
-const OUT = path.join(ROOT, 'store');
+const LANG = process.argv.includes('--lang=en') ? 'en' : 'ja';
+const RAW = path.join(ROOT, 'tests/store/raw', LANG);
+const OUT = LANG === 'en' ? path.join(ROOT, 'store/en') : path.join(ROOT, 'store');
+const LOCALE = LANG === 'en' ? 'en-US' : 'ja-JP';
 fs.mkdirSync(RAW, { recursive: true });
 fs.mkdirSync(OUT, { recursive: true });
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const MOCK = read('tests/e2e/mock-chrome.js');
-const CORE = read('src/shared/core.js');
+const CORE = read('src/shared/i18n.js') + '\n' + read('src/shared/core.js');
 const CONTENT = read('src/content/content.js');
 const U = require(path.join(ROOT, 'src/shared/core.js'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -55,6 +57,43 @@ const ARTICLE = `<!doctype html><html lang="ja"><head><meta charset="utf-8">
 </div>
 </main></body></html>`;
 
+const ARTICLE_EN = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>A weekend by the sea</title>
+<style>
+  body { margin: 0; font-family: "Noto Sans", "DejaVu Sans", sans-serif; color: #222; background: #fff; font-size: 15px; line-height: 1.6; }
+  header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid #eee; }
+  header .logo { width: 28px; height: 28px; border-radius: 8px; background: linear-gradient(135deg,#5aa9e6,#3a6fd8); }
+  header b { font-size: 16px; }
+  .hero { height: 170px; background: linear-gradient(180deg,#9fd3f7 0%,#cfeaf9 55%,#f3e2b8 56%,#e9cf93 100%); position: relative; }
+  .hero::after { content: ""; position: absolute; left: 60%; top: 30px; width: 46px; height: 46px; border-radius: 50%; background: #fff4c4; box-shadow: 0 0 30px #fff4c4; }
+  main { padding: 6px 16px 40px; }
+  h1 { font-size: 22px; line-height: 1.35; margin: 14px 0 6px; }
+  .meta { color: #888; font-size: 12px; }
+  a { color: #1a5fc7; }
+  .related { margin-top: 18px; border-top: 1px solid #eee; padding-top: 8px; }
+  .related a { display: block; padding: 12px 0; border-bottom: 1px solid #f2f2f2; text-decoration: none; font-weight: 600; }
+</style></head><body>
+<header><span class="logo"></span><b>Town Walks Journal</b></header>
+<div class="hero"></div>
+<main>
+<h1>A Weekend by the Sea: Hills, Alleys and Small Discoveries</h1>
+<div class="meta">November 7, 2026 · 5 min read</div>
+<p>Stepping out of the station, the smell of the sea drifts in. With a <a href="https://example.com/map">walking map</a> in hand, I wandered slowly through the hilly old town.</p>
+<p>Past the cobbled lanes are old cafés and tiny bookshops. At a <a href="https://example.com/cafe">café overlooking the harbor</a>, I rested by the window with a handwritten menu.</p>
+<p>In the evening I walked out to the lighthouse and watched the sun sink into the sea.</p>
+<div class="related">
+  <a href="https://example.com/a1">A day in a mountain hot-spring town</a>
+  <a href="https://example.com/a2">Breakfast at a harbor morning market</a>
+  <a href="https://example.com/a3">By tram to a retro shopping street</a>
+  <a href="https://example.com/a4">An island lighthouse and a quiet cove</a>
+</div>
+</main></body></html>`;
+
+function withLang(s) {
+  s.uiLang = LANG;
+  return s;
+}
+
 function line(pts, n = 10) {
   const out = [pts[0]];
   for (let i = 1; i < pts.length; i++) {
@@ -64,10 +103,10 @@ function line(pts, n = 10) {
 }
 
 async function phonePage(browser, settings) {
-  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
-  await ctx.route('https://machiaruki.example/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: ARTICLE }));
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: LOCALE });
+  await ctx.route('https://machiaruki.example/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: LANG === 'en' ? ARTICLE_EN : ARTICLE }));
   const page = await ctx.newPage();
-  await page.addInitScript((s) => { window.__UBIUP_INIT = s; }, settings || null);
+  await page.addInitScript((s) => { window.__UBIUP_INIT = s; }, withLang(settings || U.clone(U.DEFAULTS)));
   await page.addInitScript(MOCK);
   await page.addInitScript(CORE);
   await page.addInitScript(CONTENT);
@@ -126,6 +165,7 @@ async function capture(browser) {
     const s = U.clone(U.DEFAULTS);
     s.font.enabled = true;
     s.font.preset = 'serif';
+    if (LANG === 'en') s.font.preset = 'custom', s.font.family = '"DejaVu Serif", serif';
     s.font.scale = 115;
     s.font.lineHeight = 1.9;
     s.font.letterSpacing = 3;
@@ -136,10 +176,11 @@ async function capture(browser) {
   }
   // 5. 設定画面・ポップアップ
   {
-    const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: LOCALE });
     await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
     const page = await ctx.newPage();
     await page.addInitScript(() => { window.__UBIUP_INIT = null; });
+    await page.addInitScript((l) => { window.__UBIUP_INIT = { version: 2, uiLang: l }; }, LANG);
     await page.addInitScript(MOCK.replace("getManifest: () => ({ version: '0.1.0' })", "getManifest: () => ({ version: '1.0.0' })"));
     await page.goto('file://' + path.join(ROOT, 'src/options/options.html'));
     await page.waitForSelector('.binding');
@@ -169,12 +210,12 @@ async function capture(browser) {
     await page.screenshot({ path: path.join(RAW, 'options-trigger.png') });
     await page.click('.tab[data-tab="font"]');
     await page.check('[data-path="font.enabled"]', { force: true });
-    await page.selectOption('#font-preset', 'serif');
+    await page.selectOption('#font-preset', LANG === 'en' ? 'custom' : 'serif');
     await sleep(300);
     await page.screenshot({ path: path.join(RAW, 'options-font.png') });
 
     const pop = await ctx.newPage();
-    await pop.addInitScript(() => { window.__TAB_URL = 'https://machiaruki.example/walk'; window.__UBIUP_INIT = null; });
+    await pop.addInitScript((l) => { window.__TAB_URL = 'https://machiaruki.example/walk'; window.__UBIUP_INIT = { version: 2, uiLang: l }; }, LANG);
     await pop.addInitScript(MOCK);
     await pop.goto('file://' + path.join(ROOT, 'src/popup/popup.html'));
     await pop.waitForSelector('#site');
@@ -220,12 +261,31 @@ function shot(title, body, phones) {
 
 async function compose(browser) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const C = LANG === 'en' ? {
+    s1: ['Control your browser<br>with a <em>simple swipe</em>', 'Swipe across the page, or hold and draw.<br>Go back, close tabs and scroll<br>without hunting for buttons.'],
+    s2: ['Open links in the<br>background, <em>no menu</em>', 'Draw ↓ on a link to open it<br>in a background tab, or ↑ for<br>a new tab. No waiting for the<br>long-press menu.'],
+    s3: ['Assign gestures<br><em>your way</em>', 'Just draw to register a gesture.<br>Include "Hold", and give links<br>their own actions.'],
+    s4: ['Switch to a font<br>that\'s <em>easy to read</em>', 'Change typeface, text size,<br>line height and spacing.<br>Import your own font files, too.'],
+    s5: ['<em>Fine-tune</em> it<br>to fit how you browse', 'Adjust hold time, drawing delay,<br>start feedback (show / vibrate / none)<br>and per-site settings.'],
+    before: 'Before', after: 'After',
+    tile: 'Swipe to control<br>your mobile browser',
+    marquee: 'Swipe to control your mobile browser.<br>Open links in the background, no menu.'
+  } : {
+    s1: ['指で<em>なぞるだけ</em>で<br>ブラウザを操作', 'ページを横になぞる、長押しして描く。<br>戻る・タブを閉じる・スクロールなどが<br>ボタンを探さずにできます。'],
+    s2: ['リンクを<em>メニューなし</em>で<br>バックグラウンドへ', 'リンクの上で ↓ を描けば<br>バックグラウンドのタブで、↑ なら<br>新しいタブで開きます。<br>長押しメニューを待つ必要はありません。'],
+    s3: ['ジェスチャーは<br><em>自由に割り当て</em>', '指で描いて登録するだけ。<br>「長押し」も組み込めて、リンクの上と<br>それ以外で別の機能にできます。'],
+    s4: ['読みやすい<em>フォント</em>に<br>切り替え', '書体・文字サイズ・行間・字間を変更。<br>手持ちのフォントファイルも取り込めます。<br>サイトごとにオン・オフできます。'],
+    s5: ['使い方に合わせて<br><em>細かく調整</em>', '長押しの時間や描き始めの猶予、<br>開始の通知（表示・振動・なし）、<br>サイト別の設定まで調整できます。'],
+    before: '変更前', after: '変更後',
+    tile: '指でなぞって、<br>スマホのブラウザを操作',
+    marquee: '指でなぞって、スマホのブラウザを操作。<br>リンクもメニューなしでバックグラウンドへ。'
+  };
   const screens = [
-    ['01-gesture', shot('指で<em>なぞるだけ</em>で<br>ブラウザを操作', 'ページを横になぞる、長押しして描く。<br>戻る・タブを閉じる・スクロールなどが<br>ボタンを探さずにできます。', [{ f: 'back.png' }, { f: 'close.png' }])],
-    ['02-link', shot('リンクを<em>メニューなし</em>で<br>バックグラウンドへ', 'リンクの上で ↓ を描けば<br>バックグラウンドのタブで、↑ なら<br>新しいタブで開きます。<br>長押しメニューを待つ必要はありません。', [{ f: 'link.png' }])],
-    ['03-custom', shot('ジェスチャーは<br><em>自由に割り当て</em>', '指で描いて登録するだけ。<br>「長押し」も組み込めて、リンクの上と<br>それ以外で別の機能にできます。', [{ f: 'options-list.png' }, { f: 'options-recorder.png' }])],
-    ['04-font', shot('読みやすい<em>フォント</em>に<br>切り替え', '書体・文字サイズ・行間・字間を変更。<br>手持ちのフォントファイルも取り込めます。<br>サイトごとにオン・オフできます。', [{ f: 'font-before.png', label: '変更前' }, { f: 'font-after.png', label: '変更後' }])],
-    ['05-settings', shot('使い方に合わせて<br><em>細かく調整</em>', '長押しの時間や描き始めの猶予、<br>開始の通知（表示・振動・なし）、<br>サイト別の設定まで調整できます。', [{ f: 'options-trigger.png' }, { f: 'popup.png' }])]
+    ['01-gesture', shot(C.s1[0], C.s1[1], [{ f: 'back.png' }, { f: 'close.png' }])],
+    ['02-link', shot(C.s2[0], C.s2[1], [{ f: 'link.png' }])],
+    ['03-custom', shot(C.s3[0], C.s3[1], [{ f: 'options-list.png' }, { f: 'options-recorder.png' }])],
+    ['04-font', shot(C.s4[0], C.s4[1], [{ f: 'font-before.png', label: C.before }, { f: 'font-after.png', label: C.after }])],
+    ['05-settings', shot(C.s5[0], C.s5[1], [{ f: 'options-trigger.png' }, { f: 'popup.png' }])]
   ];
   for (const [name, html] of screens) {
     await page.setContent(html);
@@ -242,7 +302,7 @@ async function compose(browser) {
     img { width: 96px; height: 96px; filter: drop-shadow(0 6px 12px rgba(0,0,0,.2)); }
     h1 { font-size: 46px; font-weight: 800; letter-spacing: .01em; }
     p { font-size: 19px; font-weight: 700; margin-top: 6px; line-height: 1.45; opacity: .95; }
-  </style></head><body><img src="${ICON}"><div><h1>UbiUp</h1><p>指でなぞって、<br>スマホのブラウザを操作</p></div></body></html>`);
+  </style></head><body><img src="${ICON}"><div><h1>UbiUp</h1><p>${C.tile}</p></div></body></html>`);
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'promo-small-440x280.png') });
 
@@ -257,7 +317,7 @@ async function compose(browser) {
     p { font-size: 28px; font-weight: 700; margin-top: 14px; line-height: 1.5; }
     .phone { width: 250px; height: 491px; border-radius: 34px; background: #15171c; padding: 9px; box-shadow: 0 24px 48px rgba(0,0,0,.3); margin-top: 150px; }
     .phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 26px; }
-  </style></head><body><div class="t"><img src="${ICON}"><h1>UbiUp</h1><p>指でなぞって、スマホのブラウザを操作。<br>リンクもメニューなしでバックグラウンドへ。</p></div>
+  </style></head><body><div class="t"><img src="${ICON}"><h1>UbiUp</h1><p>${C.marquee}</p></div>
   <div class="phone"><img src="${img('link.png')}"></div><div class="phone"><img src="${img('back.png')}"></div></body></html>`);
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'promo-marquee-1400x560.png') });

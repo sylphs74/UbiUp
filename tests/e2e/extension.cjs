@@ -38,7 +38,8 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
     headless: true,
     ...devices['Pixel 7'],
-    args: [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`]
+    locale: 'ja-JP',
+    args: [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`, '--lang=ja']
   });
   try {
     // 厳しい CSP（インライン style・外部フォント禁止）
@@ -227,6 +228,32 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     await ctx.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+  // ---------------------------------------------------------------- 英語環境（ブラウザの言語が英語）
+  {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'ubiup-en-'));
+    const ctx2 = await chromium.launchPersistentContext(dir2, {
+      executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+      headless: true,
+      ...devices['Pixel 7'],
+      locale: 'en-US',
+      args: [`--disable-extensions-except=${ROOT}`, `--load-extension=${ROOT}`, '--lang=en-US']
+    });
+    try {
+      let sw2 = ctx2.serviceWorkers()[0];
+      if (!sw2) sw2 = await ctx2.waitForEvent('serviceworker', { timeout: 10000 });
+      const id2 = new URL(sw2.url()).host;
+      const names = await sw2.evaluate(() => ({ name: chrome.i18n.getMessage('extName'), ui: chrome.i18n.getUILanguage() }));
+      const p = await ctx2.newPage();
+      await p.goto(`chrome-extension://${id2}/src/options/options.html`);
+      await p.waitForSelector('.binding');
+      const add = await p.textContent('#add-binding');
+      check('英語環境: 拡張名と設定画面が英語', names.name === 'UbiUp - Touch Gestures & Fonts' && /Add gesture/.test(add), { names, add });
+    } finally {
+      await ctx2.close();
+      fs.rmSync(dir2, { recursive: true, force: true });
+    }
+  }
+
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

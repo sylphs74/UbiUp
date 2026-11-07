@@ -2,6 +2,8 @@
 (function () {
   'use strict';
   const U = window.UbiUp;
+  const I = window.UbiUpI18n;
+  const t = (x, v) => I.t(x, v);
   const KEY = 'settings';
   const $ = (s, r) => (r || document).querySelector(s);
   const $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -18,7 +20,7 @@
     clearTimeout(saveTimer);
     const run = async () => {
       await chrome.storage.local.set({ [KEY]: S });
-      toast('保存しました');
+      toast(t('保存しました'));
     };
     if (immediate) return run();
     saveTimer = setTimeout(run, 250);
@@ -61,9 +63,9 @@
     });
     $$('output[data-for]').forEach((o) => {
       const v = getPath(o.dataset.for);
-      o.textContent = (o.dataset.for === 'gesture.drawWindowMs' ? (v ? (v / 1000).toFixed(1) + ' 秒' : 'ブラウザ標準')
-        : o.dataset.for === 'font.lineHeight' && !v ? 'そのまま'
-        : o.dataset.for === 'font.letterSpacing' && !v ? 'そのまま'
+      o.textContent = (o.dataset.for === 'gesture.drawWindowMs' ? (v ? t('{s} 秒', { s: (v / 1000).toFixed(1) }) : t('ブラウザ標準'))
+        : o.dataset.for === 'font.lineHeight' && !v ? t('そのまま')
+        : o.dataset.for === 'font.letterSpacing' && !v ? t('そのまま')
           : v + (o.dataset.unit || ''));
     });
     $('#font-family-row').hidden = S.font.preset !== 'custom';
@@ -79,7 +81,8 @@
         else if (el.type === 'range' || el.type === 'number') v = parseFloat(el.value);
         else v = el.value;
         setPath(el.dataset.path, v);
-        renderFields();
+        if (el.dataset.path === 'uiLang') renderAll();
+        else renderFields();
         if (el.dataset.path === 'font.preset') renderUserFonts();
         save();
       };
@@ -90,7 +93,7 @@
   // ------------------------------------------------------------ font
   function renderFontPresets() {
     const sel = $('#font-preset');
-    const sig = JSON.stringify(S.font.userFonts.map((f) => [f.id, f.name]));
+    const sig = I.lang + JSON.stringify(S.font.userFonts.map((f) => [f.id, f.name]));
     if (sel.dataset.sig === sig) return;
     sel.dataset.sig = sig;
     sel.innerHTML = '';
@@ -102,13 +105,13 @@
     };
     if (S.font.userFonts.length) {
       const g = document.createElement('optgroup');
-      g.label = '自分のフォント';
+      g.label = t('自分のフォント');
       for (const f of S.font.userFonts) add(g, 'user:' + f.id, f.name);
       sel.appendChild(g);
     }
     const g2 = document.createElement('optgroup');
-    g2.label = '標準';
-    for (const p of U.FONT_PRESETS) add(g2, p.id, p.label);
+    g2.label = t('標準');
+    for (const p of U.FONT_PRESETS) add(g2, p.id, U.presetLabel(p));
     sel.appendChild(g2);
   }
 
@@ -161,16 +164,16 @@
 
   async function importFont(bytes, fileName) {
     const fmt = U.sniffFontFormat(bytes);
-    if (!fmt) throw new Error('フォントファイルとして認識できません（.ttf / .otf / .woff / .woff2 に対応）');
-    if (bytes.length > MAX_FONT) throw new Error(`ファイルが大きすぎます（${fmtSize(bytes.length)}、上限 40 MB）`);
+    if (!fmt) throw new Error(t('フォントファイルとして認識できません（.ttf / .otf / .woff / .woff2 に対応）'));
+    if (bytes.length > MAX_FONT) throw new Error(t('ファイルが大きすぎます（{size}、上限 40 MB）', { size: fmtSize(bytes.length) }));
     // ブラウザで実際に読めるか確認
     try {
       await new FontFace('ubiup-check-' + Date.now(), bytes.slice().buffer).load();
     } catch (e) {
-      throw new Error('このフォントは読み込めませんでした（壊れているか未対応の形式です）');
+      throw new Error(t('このフォントは読み込めませんでした（壊れているか未対応の形式です）'));
     }
     const base = String(fileName || 'font').replace(/[?#].*$/, '').split('/').pop().replace(/\.[a-z0-9]+$/i, '');
-    const name = (fmt === 'ttf' || fmt === 'otf' || fmt === 'ttc' ? U.readFontName(bytes) : '') || decodeURIComponent(base) || 'フォント';
+    const name = (fmt === 'ttf' || fmt === 'otf' || fmt === 'ttc' ? U.readFontName(bytes) : '') || decodeURIComponent(base) || t('フォント');
     const id = U.newFontId();
     await chrome.storage.local.set({ [U.userFontKey(id)]: bufferToBase64(bytes) });
     S.font.userFonts.push({ id, name, format: fmt, size: bytes.length, added: Date.now() });
@@ -184,10 +187,10 @@
 
   async function runImport(task) {
     $('#ufont-file-btn').classList.add('busy');
-    setStatus('読み込み中…');
+    setStatus(t('読み込み中…'));
     try {
       const names = await task();
-      setStatus(`「${names.join('」「')}」を追加しました`);
+      setStatus(t('「{names}」を追加しました', { names: names.join(I.lang === 'en' ? ', ' : '」「') }));
     } catch (e) {
       setStatus(e.message || String(e), true);
     } finally {
@@ -205,9 +208,13 @@
         <div class="uactions"><button class="btn small use">使う</button><button class="btn small ghost ren">名前</button><button class="btn small ghost del">削除</button></div>`;
       const nm = $('.uname', li);
       nm.textContent = f.name;
+      nm.dataset.cur = t('使用中');
+      $('.use', li).textContent = t('使う');
+      $('.ren', li).textContent = t('名前');
+      $('.del', li).textContent = t('削除');
       $('.umeta', li).textContent = `${f.format.toUpperCase()}・${fmtSize(f.size)}`;
       loadFace(f.id).then(() => { nm.style.fontFamily = `"${U.userFontFamily(f.id)}", sans-serif`; })
-        .catch(() => { $('.umeta', li).textContent += '・データがありません'; });
+        .catch(() => { $('.umeta', li).textContent += t('・データがありません'); });
       $('.use', li).addEventListener('click', () => {
         S.font.preset = 'user:' + f.id;
         S.font.enabled = true;
@@ -216,7 +223,7 @@
         save(true);
       });
       $('.ren', li).addEventListener('click', () => {
-        const v = prompt('表示名', f.name);
+        const v = prompt(t('表示名'), f.name);
         if (v === null || !v.trim()) return;
         f.name = v.trim();
         renderFields();
@@ -224,7 +231,7 @@
         save(true);
       });
       $('.del', li).addEventListener('click', async () => {
-        if (!confirm(`「${f.name}」を削除しますか？`)) return;
+        if (!confirm(t('「{name}」を削除しますか？', { name: f.name }))) return;
         S.font.userFonts = S.font.userFonts.filter((x) => x.id !== f.id);
         if (S.font.preset === 'user:' + f.id) S.font.preset = 'sans';
         await chrome.storage.local.remove(U.userFontKey(f.id));
@@ -257,7 +264,7 @@
     $('#ufont-url-btn').addEventListener('click', () => {
       const url = $('#ufont-url').value.trim();
       if (!U.isSafeUrl(url) || !/^https?:/.test(url)) {
-        setStatus('http(s) の URL を入力してください', true);
+        setStatus(t('http(s) の URL を入力してください'), true);
         return;
       }
       runImport(async () => {
@@ -265,9 +272,9 @@
         try {
           res = await fetch(url);
         } catch (e) {
-          throw new Error('ダウンロードできませんでした');
+          throw new Error(t('ダウンロードできませんでした'));
         }
-        if (!res.ok) throw new Error(`ダウンロードできませんでした（HTTP ${res.status}）`);
+        if (!res.ok) throw new Error(t('ダウンロードできませんでした（HTTP {status}）', { status: res.status }));
         const bytes = new Uint8Array(await res.arrayBuffer());
         const name = await importFont(bytes, url);
         $('#ufont-url').value = '';
@@ -306,12 +313,12 @@
     for (const a of U.ACTIONS) {
       if (!groups[a.group]) {
         groups[a.group] = document.createElement('optgroup');
-        groups[a.group].label = a.group;
+        groups[a.group].label = U.groupLabel(a.group);
         select.appendChild(groups[a.group]);
       }
       const o = document.createElement('option');
       o.value = a.id;
-      o.textContent = a.label;
+      o.textContent = U.actionLabel(a.id);
       groups[a.group].appendChild(o);
     }
     select.value = selected || 'back';
@@ -336,19 +343,19 @@
       li.className = 'binding';
       const a = U.ACTION_MAP[b.action];
       li.innerHTML = `
-        <button class="g" title="編集"></button>
+        <button class="g" title="${t('編集')}"></button>
         <div class="desc"><div class="name"></div><div class="param"></div></div>
-        <button class="edit" title="編集" aria-label="編集">›</button>`;
+        <button class="edit" title="${t('編集')}" aria-label="${t('編集')}">›</button>`;
       $('.g', li).textContent = U.gestureToArrows(b.g);
       if (U.scopeOf(b) === 'link') {
         li.classList.add('link-scope');
         const tag = document.createElement('span');
         tag.className = 'scope';
-        tag.textContent = a && a.target === 'image' ? '画像の上' : 'リンクの上';
+        tag.textContent = a && a.target === 'image' ? t('画像の上') : t('リンクの上');
         $('.g', li).appendChild(tag);
       }
-      $('.name', li).textContent = a ? a.label : b.action;
-      $('.param', li).textContent = a && a.param ? (b.param || '（URL 未設定）') + OPEN_LABEL[b.open || 'current'] : '';
+      $('.name', li).textContent = U.actionLabel(b.action);
+      $('.param', li).textContent = a && a.param ? (b.param || t('（URL 未設定）')) + (OPEN_LABEL[b.open] ? t(OPEN_LABEL[b.open]) : '') : '';
       li.addEventListener('click', () => openRecorder(i));
       ul.appendChild(li);
     }
@@ -368,7 +375,7 @@
     const c = $('#rec-conflict');
     if (recG && conflict >= 0) {
       const a = U.ACTION_MAP[S.bindings[conflict].action];
-      c.textContent = `「${a ? a.label : ''}」に割り当て済みです。保存すると置き換わります。`;
+      c.textContent = t('「{a}」に割り当て済みです。保存すると置き換わります。', { a: U.actionLabel(S.bindings[conflict].action) });
       c.hidden = false;
     } else {
       c.hidden = true;
@@ -387,11 +394,11 @@
     recIndex = index;
     const b = index >= 0 ? S.bindings[index] : { g: '', action: 'back', param: '', open: 'current' };
     recG = b.g;
-    $('#rec-title').textContent = index >= 0 ? 'ジェスチャーを編集' : 'ジェスチャーを登録';
+    $('#rec-title').textContent = index >= 0 ? t('ジェスチャーを編集') : t('ジェスチャーを登録');
     actionOptions($('#rec-action'), b.action);
     $('#rec-param').value = b.param || (b.action === 'search_selection' ? 'https://www.google.com/search?q=%s' : '');
     $('#rec-open').value = b.open || 'current';
-    $('#rec-hint').textContent = 'ここに指で描く';
+    $('#rec-hint').textContent = t('ここに指で描く');
     recRender();
     if (dlg.showModal) dlg.showModal();
     else dlg.setAttribute('open', '');
@@ -412,7 +419,7 @@
       },
       onEnd: (g) => {
         if (g) recG = g;
-        $('#rec-hint').textContent = g ? 'もう一度描くと上書きします' : 'ここに指で描く';
+        $('#rec-hint').textContent = g ? t('もう一度描くと上書きします') : t('ここに指で描く');
         recRender();
       }
     });
@@ -446,7 +453,7 @@
         open: U.ACTION_MAP[action].param ? $('#rec-open').value : 'current'
       };
       if (entry.param && !U.isSafeUrl(entry.param.replace(/%[utshlk%]/g, 'x'))) {
-        toast('http(s) の URL を指定してください');
+        toast(t('http(s) の URL を指定してください'));
         return;
       }
       let list = S.bindings.slice();
@@ -484,8 +491,8 @@
         const lb = U.findBinding(S, g, { link: 'x', image: 'x' });
         const la = lb && lb !== b && U.ACTION_MAP[lb.action];
         $('#test-result').textContent = g
-          ? `${U.gestureToArrows(g)}　${a ? a.label : '（未割り当て）'}${la ? `／リンク上: ${la.label}` : ''}`
-          : 'ここに描いてください';
+          ? `${U.gestureToArrows(g)}　${a ? U.actionLabel(b.action) : t('（未割り当て）')}${la ? t('／リンク上: {a}', { a: U.actionLabel(lb.action) }) : ''}`
+          : t('ここに描いてください');
       }
     });
   }
@@ -501,16 +508,17 @@
       const li = document.createElement('li');
       li.className = 'site';
       const tags = [];
-      if (s.gesture === false) tags.push('ジェスチャー OFF');
-      if (s.direct === false) tags.push('なぞって描く OFF');
-      if (s.fab === false) tags.push('ボタン非表示');
-      if (s.font === true) tags.push('フォント ON');
-      if (s.font === false) tags.push('フォント OFF');
-      if (s.scale) tags.push(`文字 ${s.scale}%`);
-      if (s.dark) tags.push('ダーク');
-      li.innerHTML = '<div class="host"></div><div class="tags"></div><button class="btn small ghost">削除</button>';
+      if (s.gesture === false) tags.push(t('ジェスチャー OFF'));
+      if (s.direct === false) tags.push(t('なぞって描く OFF'));
+      if (s.fab === false) tags.push(t('ボタン非表示'));
+      if (s.font === true) tags.push(t('フォント ON'));
+      if (s.font === false) tags.push(t('フォント OFF'));
+      if (s.scale) tags.push(t('文字 {n}%', { n: s.scale }));
+      if (s.dark) tags.push(t('ダーク'));
+      li.innerHTML = '<div class="host"></div><div class="tags"></div><button class="btn small ghost"></button>';
+      $('button', li).textContent = t('削除');
       $('.host', li).textContent = h;
-      $('.tags', li).textContent = tags.join(' / ') || '（なし）';
+      $('.tags', li).textContent = tags.join(' / ') || t('（なし）');
       $('button', li).addEventListener('click', () => {
         delete S.sites[h];
         renderSites();
@@ -542,14 +550,14 @@
         S = U.normalizeSettings(data);
         renderAll();
         await save(true);
-        toast('読み込みました');
+        toast(t('読み込みました'));
       } catch (err) {
-        toast('読み込めませんでした: JSON を確認してください');
+        toast(t('読み込めませんでした: JSON を確認してください'));
       }
       e.target.value = '';
     });
     $('#reset-all').addEventListener('click', () => {
-      if (!confirm('すべての設定を初期状態に戻しますか？（取り込んだフォントも削除されます）')) return;
+      if (!confirm(t('すべての設定を初期状態に戻しますか？（取り込んだフォントも削除されます）'))) return;
       chrome.storage.local.remove(S.font.userFonts.map((x) => U.userFontKey(x.id)));
       faceCache.clear();
       S = U.normalizeSettings({});
@@ -557,7 +565,7 @@
       save(true);
     });
     $('#reset-bindings').addEventListener('click', () => {
-      if (!confirm('ジェスチャーの割り当てを初期状態に戻しますか？')) return;
+      if (!confirm(t('ジェスチャーの割り当てを初期状態に戻しますか？'))) return;
       S.bindings = U.clone(U.DEFAULTS.bindings);
       S = U.normalizeSettings(S);
       renderBindings();
@@ -582,10 +590,12 @@
   }
 
   function renderAll() {
+    I.setLang(S.uiLang);
     renderFields();
     renderBindings();
     renderSites();
     renderUserFonts();
+    I.apply(document);
   }
 
   // ------------------------------------------------------------ init

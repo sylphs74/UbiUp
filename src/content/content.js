@@ -12,6 +12,8 @@
   window.__ubiupLoaded = true;
 
   const U = globalThis.UbiUp;
+  const I = globalThis.UbiUpI18n || { t: (x, v) => (v ? x.replace(/\{(\w+)\}/g, (m, k) => v[k]) : x), setLang: () => 'ja' };
+  const t = (x, v) => I.t(x, v);
   const HOST_TAG = 'ubiup-root';
   const KEY = 'settings';
   const host = location.hostname || location.protocol;
@@ -38,6 +40,7 @@
     } catch (e) {
       S = U.normalizeSettings({});
     }
+    I.setLang(S.uiLang);
   }
 
   async function saveSettings(mutate) {
@@ -107,9 +110,9 @@
       shadow = rootEl.attachShadow({ mode: 'closed' });
       shadow.innerHTML = `<style>${UI_CSS}</style>
         <canvas></canvas>
-        <div class="pad"><div class="hint">ジェスチャーを描いてください（タップで閉じる）</div></div>
+        <div class="pad"><div class="hint"></div></div>
         <div class="hud"><span class="arrows"></span><span class="label"></span></div>
-        <div class="fab" role="button" aria-label="UbiUp ジェスチャー">${FAB_SVG}</div>`;
+        <div class="fab" role="button">${FAB_SVG}</div>`;
       ui.canvas = shadow.querySelector('canvas');
       ui.ctx = ui.canvas.getContext('2d');
       ui.hud = shadow.querySelector('.hud');
@@ -121,7 +124,14 @@
       bindFab();
       bindPad();
     }
+    localizeUI();
     (document.documentElement || document).appendChild(rootEl);
+  }
+
+  function localizeUI() {
+    if (!ui.padHint) return;
+    ui.padHint.textContent = t('ジェスチャーを描いてください（タップで閉じる）');
+    ui.fab.setAttribute('aria-label', t('UbiUp ジェスチャー'));
   }
 
   // ---------------------------------------------------------------- trail
@@ -192,9 +202,9 @@
     const gctx = session ? session.ctx : null;
     const b = U.findBinding(S, g, gctx);
     ui.hudArrows.textContent = U.gestureToArrows(g) || '・';
-    const where = gctx && gctx.link ? 'リンク: ' + shortHost(gctx.link) : gctx && gctx.image ? '画像' : '';
+    const where = gctx && gctx.link ? t('リンク: {host}', { host: shortHost(gctx.link) }) : gctx && gctx.image ? t('画像') : '';
     ui.hudLabel.textContent = g
-      ? (b ? actionLabel(b) : /^H+$/.test(g) ? (where ? where + '（そのまま描けます）' : 'そのまま描けます') : '（未割り当て）')
+      ? (b ? actionLabel(b) : /^H+$/.test(g) ? (where ? t('{where}（そのまま描けます）', { where }) : t('そのまま描けます')) : t('（未割り当て）'))
       : where;
     ui.hud.classList.toggle('none', !b);
     ui.hud.style.display = 'block';
@@ -232,7 +242,8 @@
     return targetContext(el);
   }
 
-  function hudMessage(text, ms) {
+  function hudMessage(text, ms, vars) {
+    text = t(text, vars);
     ensureUI();
     clearTimeout(hudTimer);
     placeHud();
@@ -253,8 +264,7 @@
     ui.hudArrows.style.display = '';
   }
   function actionLabel(b) {
-    const a = U.ACTION_MAP[b.action];
-    return a ? a.label : b.action;
+    return U.actionLabel(b.action);
   }
 
   function buzz(force) {
@@ -793,7 +803,7 @@
 
   function sendBg(msg) {
     return chrome.runtime.sendMessage(msg).then((res) => {
-      if (res && res.message) hudMessage(res.message);
+      if (res && res.message) hudMessage(res.message, undefined, res.vars);
       return res;
     }).catch(() => hudMessage('拡張機能との通信に失敗しました'));
   }
@@ -957,7 +967,7 @@
   function stepScale(delta) {
     const next = Math.max(50, Math.min(300, effectiveScale() + delta));
     saveSite({ scale: next === 100 && !fontActive() ? undefined : next });
-    hudMessage(`文字サイズ ${next}%`, 900);
+    hudMessage('文字サイズ {n}%', 900, { n: next });
   }
 
   function runBinding(b, gctx) {
@@ -1223,6 +1233,8 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== 'local' || !changes[KEY]) return;
     S = U.normalizeSettings(changes[KEY].newValue);
+    I.setLang(S.uiLang);
+    localizeUI();
     applyAll();
   });
 

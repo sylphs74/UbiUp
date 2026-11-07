@@ -71,7 +71,7 @@
             <option value="ubiup">常にジェスチャー</option>
           </select>
         </label>
-        <p class="note hold-help">「押し続けたら文字選択」では、文字の上で長押しして<b>猶予内に離す・描く</b>とジェスチャー、<b>猶予を過ぎても押し続ける</b>と指の位置の単語を選択します。猶予が 0 のときは、ブラウザの長押しの時点で通常の文字選択（選択ハンドル付き）になります。<br>「常にジェスチャー」でも、「文字選択モード」を割り当てたジェスチャーの後 10 秒間は長押しで通常の文字選択ができます。</p>
+        <p class="note hold-help" data-i18n-html="holdHelp">「押し続けたら文字選択」では、文字の上で長押しして<b>猶予内に離す・描く</b>とジェスチャー、<b>猶予を過ぎても押し続ける</b>と指の位置の単語を選択します。猶予が 0 のときは、ブラウザの長押しの時点で通常の文字選択（選択ハンドル付き）になります。<br>「常にジェスチャー」でも、「文字選択モード」を割り当てたジェスチャーの後 10 秒間は長押しで通常の文字選択ができます。</p>
         <label class="row switch-row">
           <span>リンクや画像では長押しメニューを優先<small>長押しで始まるジェスチャーを登録しているとき、リンク・画像・入力欄の上ではブラウザ標準のメニューを出します</small></span>
           <input type="checkbox" class="switch" data-path="gesture.menuOnLinks">
@@ -242,6 +242,16 @@
     <!-- その他 -->
     <section class="panel" id="panel-backup">
       <div class="card">
+        <label class="row">
+          <span>表示言語</span>
+          <select data-path="uiLang">
+            <option value="auto">自動（ブラウザの言語）</option>
+            <option value="ja">日本語</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+      </div>
+      <div class="card">
         <h2>バックアップ</h2>
         <button class="btn wide" id="export">設定を書き出す（JSON）</button>
         <label class="btn wide file">設定を読み込む<input type="file" id="import" accept="application/json,.json"></label>
@@ -313,6 +323,7 @@
 
   <div class="toast" id="toast"></div>
 
+  <script src="../shared/i18n.js"></script>
   <script src="../shared/core.js"></script>
   <script src="pad.js"></script>
   <script src="options.js"></script>

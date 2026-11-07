@@ -131,7 +131,7 @@ async function exec(action, tab, msg) {
       const ids = tabs.filter((t) => t.id !== tab.id && !t.pinned).map((t) => t.id);
       if (!ids.length) return 'ほかのタブがありません';
       await chrome.tabs.remove(ids);
-      return `${ids.length} 個のタブを閉じました`;
+      return { message: '{n} 個のタブを閉じました', vars: { n: ids.length } };
     }
     case 'open_options':
       await chrome.runtime.openOptionsPage();
@@ -148,7 +148,7 @@ async function exec(action, tab, msg) {
       return null;
     }
     default:
-      return '未対応のアクションです: ' + action;
+      return { message: '未対応のアクションです: {a}', vars: { a: action } };
   }
 }
 
@@ -161,8 +161,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   const action = msg.type === 'open' ? 'open' : msg.action;
   exec(action, tab, msg)
-    .then((message) => sendResponse({ ok: true, message }))
-    .catch((e) => sendResponse({ ok: false, message: '実行できませんでした: ' + (e && e.message ? e.message : e) }));
+    // 文言は content script 側で表示言語に合わせて翻訳する（日本語の文言がキー）
+    .then((r) => sendResponse(Object.assign({ ok: true }, typeof r === 'object' && r ? r : { message: r })))
+    .catch((e) => sendResponse({ ok: false, message: '実行できませんでした: {e}', vars: { e: e && e.message ? e.message : String(e) } }));
   return true;
 });
 

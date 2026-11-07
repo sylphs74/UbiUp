@@ -10,6 +10,9 @@
 
   const VERSION = 2;
 
+  /** 表示用の翻訳（i18n.js が読み込まれていなければ日本語のまま） */
+  const tr = (s, v) => (root.UbiUpI18n ? root.UbiUpI18n.t(s, v) : s);
+
   /** 方向記号 → 表示用矢印 */
   const ARROWS = { U: '↑', D: '↓', L: '←', R: '→', H: '長押し' };
 
@@ -102,6 +105,7 @@
 
   const DEFAULTS = {
     version: VERSION,
+    uiLang: 'auto', // 表示言語: auto（ブラウザの言語）/ ja / en
     gesture: {
       enabled: true,
       // トリガー
@@ -214,6 +218,7 @@
         if (!s.bindings.some((b) => b.g === d.g && scopeOf(b) === 'link')) s.bindings.push({ g: d.g, action: d.action, param: '', open: 'current' });
       }
     }
+    if (!['auto', 'ja', 'en'].includes(s.uiLang)) s.uiLang = 'auto';
     if (!isPlainObject(s.sites)) s.sites = {};
     if (!Array.isArray(s.font.userFonts)) s.font.userFonts = [];
     s.font.userFonts = s.font.userFonts
@@ -263,7 +268,7 @@
     return (g || '').split('').map((c, i, a) => {
       if (c !== 'H') return ARROWS[c] || c;
       // 「長押し」の前後に区切りを入れて読みやすく
-      return (i > 0 ? ' ' : '') + ARROWS.H + (i < a.length - 1 ? ' ' : '');
+      return (i > 0 ? ' ' : '') + tr(ARROWS.H) + (i < a.length - 1 ? ' ' : '');
     }).join('');
   }
 
@@ -449,6 +454,18 @@
     }
   }
 
+  /** 表示用のラベル（現在の表示言語） */
+  function actionLabel(id) {
+    const a = ACTION_MAP[id];
+    return a ? tr(a.label) : id;
+  }
+  function groupLabel(g) {
+    return tr(g);
+  }
+  function presetLabel(p) {
+    return tr(p.label);
+  }
+
   function fontFamilyOf(font) {
     if (isUserPreset(font.preset)) {
       const id = userFontId(font.preset);
@@ -482,6 +499,9 @@
     clone,
     normalizeSettings,
     findBinding,
+    actionLabel,
+    groupLabel,
+    presetLabel,
     scopeOf,
     OPEN_MODES,
     hasHoldStart,

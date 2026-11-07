@@ -4,6 +4,7 @@
 Sleipnir のジェスチャー操作をイメージしています。表示中のページの**フォント・文字サイズ・行間**も変更できます。
 
 - 対象: Android 版 Vivaldi（8.2 以降・拡張機能対応版）、その他 Chromium 系で拡張機能が使えるブラウザ
+- 表示言語: 日本語 / English（ブラウザの言語に合わせて自動。設定 →「その他」→「表示言語」で固定も可）
 - PC 版 Vivaldi / Chrome でも、タッチ操作対応の端末やマウス（ジェスチャーボタン）で動作します
 - Manifest V3
 
@@ -111,6 +112,7 @@ PC 版 Vivaldi / Chrome は `vivaldi://extensions` / `chrome://extensions` か�
 ```
 src/
   shared/core.js      既定設定・アクション定義・ジェスチャー認識器（共通）
+  shared/i18n.js      表示言語（日本語の文言をキーに英語を引く辞書）
   content/content.js  ジェスチャー UI・ページ側アクション・フォント適用
   background.js       タブ操作
   options/            設定画面
@@ -127,6 +129,7 @@ npm install && npx playwright install chromium
 npm run test:e2e         # E2E（スクリーンショットは tests/e2e/out/）
 npm run test:ext         # 拡張機能として読み込んだ E2E（Chromium / Chrome for Testing が必要）
 npm run build            # dist/ubiup-<version>.zip を作成
+node tests/store/shots.cjs [--lang=en]   # ストア用画像を store/（英語は store/en/）に生成
 ```
 
 リリースは GitHub の Actions →「release」→「Run workflow」で、タグ名とプレリリースの有無を指定して作成します（スマホの GitHub アプリからも実行可）。zip のビルドと添付まで自動で行い、リリースノートは `.github/release-notes/<タグ>.md` があればそれを使います。

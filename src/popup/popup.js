@@ -41,6 +41,8 @@
   async function init() {
     const r = await chrome.storage.local.get(KEY);
     S = U.normalizeSettings(r[KEY]);
+    window.UbiUpI18n.setLang(S.uiLang);
+    window.UbiUpI18n.apply(document);
     let tab = null;
     try {
       [tab] = await chrome.tabs.query({ active: true, currentWindow: true });

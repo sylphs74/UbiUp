@@ -10,13 +10,14 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium, devices } = require('playwright');
+const U_ = require(path.resolve(__dirname, '../../src/shared/core.js'));
 
 const ROOT = path.resolve(__dirname, '../..');
 const OUT = path.join(ROOT, 'tests/e2e/out');
 fs.mkdirSync(OUT, { recursive: true });
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
 const MOCK = read('tests/e2e/mock-chrome.js');
-const CORE = read('src/shared/core.js');
+const CORE = read('src/shared/i18n.js') + '\n' + read('src/shared/core.js');
 const CONTENT = read('src/content/content.js');
 
 const PARAS = Array.from({ length: 40 }, (_, i) => `<p>段落 ${i + 1}：吾輩は猫である。名前はまだ無い。The quick brown fox.</p>`).join('');
@@ -50,7 +51,7 @@ function check(name, ok, detail) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function newPage(browser, { settings, meta = '<meta name="viewport" content="width=device-width, initial-scale=1">', url = 'https://ubiup.test/page' } = {}) {
-  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
   await ctx.route('https://ubiup.test/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE(meta) }));
   await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '/* stub */' }));
   const page = await ctx.newPage();
@@ -610,7 +611,7 @@ function path2(...segs) {
 
     // ---------------------------------------------------------------- 設定画面 / ポップアップ
     {
-      const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+      const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
       await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
       const page = await ctx.newPage();
       const errors = [];
@@ -691,6 +692,107 @@ function path2(...segs) {
       check('ポップアップ: サイト別設定を保存', ps && ps.dark === true, ps);
       await pop.screenshot({ path: path.join(OUT, 'popup.png') });
       await ctx.close();
+    }
+    // ---------------------------------------------------------------- 英語表示
+    {
+      const JA = /[\u3040-\u30ff\u4e00-\u9fff]/;
+      const ALLOWED = ['吾輩は猫である。', '名前はまだ無い。どこで生れたかとんと見当がつかぬ。', '日本語'];
+      const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'en-US' });
+      await ctx.route('https://fonts.googleapis.com/**', (r) => r.fulfill({ contentType: 'text/css', body: '' }));
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on('pageerror', (e) => errors.push(String(e)));
+      await page.addInitScript(MOCK);
+      await page.goto('file://' + path.join(ROOT, 'src/options/options.html'));
+      await page.waitForSelector('.binding');
+      // 全タブ・ダイアログを開いて、日本語が残っていないか調べる
+      const leftovers = new Set();
+      const scan = async () => {
+        const found = await page.evaluate(([jaSrc, allowed]) => {
+          const ja = new RegExp(jaSrc);
+          const out = [];
+          const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          let n;
+          while ((n = w.nextNode())) {
+            const el = n.parentElement;
+            if (!el || el.closest('script,style') || !el.getClientRects().length) continue;
+            const v = n.nodeValue.trim();
+            if (v && ja.test(v) && !allowed.includes(v)) out.push(v);
+          }
+          document.querySelectorAll('[placeholder],[title],[aria-label],optgroup').forEach((el) => {
+            for (const a of ['placeholder', 'title', 'aria-label', 'label']) {
+              const v = el.getAttribute(a);
+              if (v && ja.test(v)) out.push(a + ': ' + v);
+            }
+          });
+          document.querySelectorAll('option').forEach((o) => { if (ja.test(o.textContent) && !allowed.includes(o.textContent)) out.push('option: ' + o.textContent); });
+          return out;
+        }, [JA.source, ALLOWED]);
+        found.forEach((x) => leftovers.add(x));
+      };
+      await scan();
+      const addText = await page.textContent('#add-binding');
+      for (const tab of ['trigger', 'font', 'sites', 'backup']) {
+        await page.click(`.tab[data-tab="${tab}"]`);
+        await sleep(100);
+        await scan();
+      }
+      await page.click('.tab[data-tab="gestures"]');
+      await page.click('#add-binding');
+      await page.selectOption('#rec-action', 'link_open_with');
+      await sleep(100);
+      await scan();
+      await page.screenshot({ path: path.join(OUT, 'options-en-recorder.png') });
+      await page.keyboard.press('Escape');
+      await page.click('.tab[data-tab="trigger"]');
+      await page.screenshot({ path: path.join(OUT, 'options-en-trigger.png'), fullPage: true });
+      check('英語: 設定画面（ブラウザが英語なら自動で英語）', /Add gesture/.test(addText), addText);
+      check('英語: 設定画面に日本語が残っていない', leftovers.size === 0, [...leftovers]);
+
+      // 表示言語を日本語に切り替え → 元に戻る
+      await page.click('.tab[data-tab="backup"]');
+      await page.selectOption('[data-path="uiLang"]', 'ja');
+      await sleep(200);
+      const jaText = await page.textContent('#add-binding');
+      const tabText = await page.textContent('.tab[data-tab="trigger"]');
+      check('表示言語を日本語に切り替え', /ジェスチャーを追加/.test(jaText) && tabText === '操作方法', [jaText, tabText]);
+      await page.selectOption('[data-path="uiLang"]', 'en');
+      await sleep(200);
+      check('表示言語を英語に戻す', (await page.textContent('.tab[data-tab="trigger"]')) === 'Controls');
+      check('英語: スクリプトエラーなし', errors.length === 0, errors);
+
+      // ポップアップ
+      const pop = await ctx.newPage();
+      await pop.addInitScript(() => { window.__TAB_URL = 'https://news.example.com/a'; });
+      await pop.addInitScript(MOCK);
+      await pop.setViewportSize({ width: 340, height: 520 });
+      await pop.goto('file://' + path.join(ROOT, 'src/popup/popup.html'));
+      await pop.waitForSelector('#site');
+      const popText = await pop.evaluate(() => document.body.innerText);
+      check('英語: ポップアップ', /This site/.test(popText) && !/[\u3040-\u30ff\u4e00-\u9fff]/.test(popText), popText.slice(0, 120));
+      await pop.screenshot({ path: path.join(OUT, 'popup-en.png') });
+      await ctx.close();
+
+      // ページ上の表示（HUD）
+      const s = U_.clone(U_.DEFAULTS);
+      s.uiLang = 'en';
+      const r = await newPage(browser, { settings: s });
+      const c2 = await r.ctx.newCDPSession(r.page);
+      await c2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] });
+      await sleep(420);
+      for (let i = 1; i <= 10; i++) {
+        await c2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 200, y: 600 + i * 15 }] });
+        await sleep(12);
+      }
+      const hud = await r.page.evaluate(() => window.__ubiupDebug.hudText());
+      await r.page.screenshot({ path: path.join(OUT, 'gesture-en.png') });
+      await c2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      await r.page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'font_bigger' }));
+      await sleep(150);
+      const msg = await r.page.evaluate(() => window.__ubiupDebug.hudText());
+      check('英語: ジェスチャー中の表示とメッセージ', /Hold ↓/.test(hud) && /Scroll to bottom/.test(hud) && /Text size 110%/.test(msg), { hud, msg });
+      await r.ctx.close();
     }
   } finally {
     await browser.close();
