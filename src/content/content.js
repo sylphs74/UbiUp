@@ -1262,7 +1262,8 @@
   }));
 
   // テスト用フック
-  window.__ubiupDebug = {
+  // テスト用フック（E2E テストが __UBIUP_TEST を立てたときだけ公開）
+  if (globalThis.__UBIUP_TEST) window.__ubiupDebug = {
     get settings() { return S; },
     runBinding,
     hudMessage,

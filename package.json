@@ -1,6 +1,6 @@
 {
   "name": "ubiup",
-  "version": "0.8.0",
+  "version": "1.0.0",
   "private": true,
   "description": "スマートフォン向けタッチジェスチャー & フォント変更拡張（Vivaldi / Chromium 系）",
   "scripts": {

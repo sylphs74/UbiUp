@@ -6,5 +6,5 @@ VERSION=$(node -p "require('./manifest.json').version")
 mkdir -p dist
 OUT="dist/ubiup-${VERSION}.zip"
 rm -f "$OUT"
-zip -qr "$OUT" manifest.json icons src -x '*.DS_Store'
+zip -qr "$OUT" manifest.json _locales icons src -x '*.DS_Store'
 echo "$OUT"

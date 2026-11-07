@@ -1,5 +1,6 @@
 /* E2E 用の chrome.* モック（ページの main world に注入） */
 (() => {
+  window.__UBIUP_TEST = true;
   const L = { storage: [], message: [] };
   const store = {};
   const init = window.__UBIUP_INIT;

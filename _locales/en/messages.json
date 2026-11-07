@@ -1,0 +1,11 @@
+{
+  "extName": {
+    "message": "UbiUp - Touch Gestures & Fonts"
+  },
+  "extShortName": {
+    "message": "UbiUp"
+  },
+  "extDescription": {
+    "message": "Finger gestures for mobile browsers: swipe or long-press to go back, switch tabs, open links in background, and change page fonts."
+  }
+}
