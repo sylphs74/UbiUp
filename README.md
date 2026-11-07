@@ -109,4 +109,4 @@ npm run test:e2e         # E2E（スクリーンショットは tests/e2e/out/�
 npm run build            # dist/ubiup-<version>.zip を作成
 ```
 
-`v*` タグを push すると GitHub Actions が zip を作成し Release に添付します。
+`v*` タグを push すると GitHub Actions が zip を作成し Release に添付します（既存のリリース・プレリリースがあればその zip を差し替え）。
