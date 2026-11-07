@@ -97,6 +97,8 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     await page.goto('https://strict.test/a');
     const fam = `UbiUp User ${mono.id}`;
     await page.waitForFunction((f) => [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'), fam, { timeout: 10000 }).catch(() => {});
+    // 読み込み途中に追加された要素は少し遅れて（最大 120ms）拡大される
+    await page.waitForFunction(() => getComputedStyle(document.getElementById('p1')).fontSize === '24px', null, { timeout: 3000 }).catch(() => {});
     const r = await page.evaluate((f) => {
       const p = document.getElementById('p1');
       const cs = getComputedStyle(p);
