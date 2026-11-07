@@ -319,7 +319,7 @@
   function renderBindings() {
     const ul = $('#bindings');
     ul.innerHTML = '';
-    const order = 'LRUD';
+    const order = 'LRUDH';
     const sorted = S.bindings
       .map((b, i) => ({ b, i }))
       .sort((x, y) => x.b.g.length - y.b.g.length || cmp(x.b.g, y.b.g));
@@ -362,6 +362,7 @@
     } else {
       c.hidden = true;
     }
+    $('#rec-holdnote').hidden = recG[0] !== 'H' || U.hasHoldStart(S);
     const act = U.ACTION_MAP[$('#rec-action').value];
     const needParam = !!(act && act.param);
     $('#rec-param-row').hidden = !needParam;
@@ -392,6 +393,7 @@
   function bindRecorder() {
     UbiUpPad.attachPad($('#rec-pad'), {
       getMinStroke: () => S.gesture.minStroke,
+      getHoldMs: () => S.gesture.holdMs,
       getColor: () => S.gesture.trailColor,
       onChange: (g) => {
         $('#rec-hint').textContent = U.gestureToArrows(g) || '…';
@@ -453,6 +455,7 @@
   function bindTestPad() {
     UbiUpPad.attachPad($('#test-pad'), {
       getMinStroke: () => S.gesture.minStroke,
+      getHoldMs: () => S.gesture.holdMs,
       getColor: () => S.gesture.trailColor,
       onChange: (g) => {
         $('#test-result').textContent = U.gestureToArrows(g) || '…';

@@ -13,6 +13,27 @@
     const rec = new U.Recognizer({});
     let pid = null;
     let last = null;
+    let holdTimer = 0;
+    let holdAt = null;
+
+    // 指を止めたまま一定時間 → 「長押し」
+    function armHold(p) {
+      clearTimeout(holdTimer);
+      holdAt = p;
+      holdTimer = setTimeout(() => {
+        if (pid === null) return;
+        if (rec.hold()) {
+          ctx.save();
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(holdAt.x, holdAt.y, 16, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* ignore */ }
+          if (opts.onChange) opts.onChange(rec.gesture);
+        }
+      }, opts.getHoldMs ? opts.getHoldMs() : 500);
+    }
 
     function resize() {
       const r = el.getBoundingClientRect();
@@ -50,6 +71,7 @@
       ctx.strokeStyle = opts.getColor ? opts.getColor() : '#ff6a00';
       el.classList.add('drawing');
       if (opts.onChange) opts.onChange('');
+      armHold(p);
     });
     el.addEventListener('pointermove', (e) => {
       if (e.pointerId !== pid) return;
@@ -60,11 +82,13 @@
       ctx.lineTo(p.x, p.y);
       ctx.stroke();
       last = p;
+      if (Math.hypot(p.x - holdAt.x, p.y - holdAt.y) > 6) armHold(p);
       if (rec.move(p.x, p.y, 1) && opts.onChange) opts.onChange(rec.gesture);
     });
     const end = (e) => {
       if (e.pointerId !== pid) return;
       pid = null;
+      clearTimeout(holdTimer);
       el.classList.remove('drawing');
       setTimeout(clear, 350);
       if (opts.onEnd) opts.onEnd(rec.gesture);

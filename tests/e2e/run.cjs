@@ -131,6 +131,82 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- 長押しをジェスチャーに含める
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.bindings.push({ g: 'H', action: 'scroll_top' }, { g: 'HR', action: 'tab_duplicate' }, { g: 'DHR', action: 'reload_nocache' });
+      const { ctx, page, touch } = await newPage(browser, { settings: s });
+      const cdp = await ctx.newCDPSession(page);
+
+      // 長押しだけ（動かさずに離す）
+      await page.evaluate(() => window.scrollTo(0, 1500));
+      await sleep(200);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 500 }] });
+      await sleep(450);
+      // ブラウザ標準の長押しメニュー（contextmenu）は UbiUp が抑止する
+      const prevented = await page.evaluate(() => {
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        document.elementFromPoint(200, 500).dispatchEvent(ev);
+        return ev.defaultPrevented;
+      });
+      await page.screenshot({ path: path.join(OUT, 'gesture-hold.png') });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(900);
+      const y = await page.evaluate(() => window.scrollY);
+      check('長押しだけで「ページ先頭へ」', y < 50, y);
+      check('長押しジェスチャー登録時は本文上の長押しメニューを抑止', prevented === true, prevented);
+
+      // リンク上では標準メニューを優先
+      await page.evaluate(() => { window.scrollTo(0, 0); window.__sent.length = 0; });
+      await sleep(300);
+      const lb = await page.locator('#link').boundingBox();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: lb.x + 60, y: lb.y + lb.height / 2 }] });
+      await sleep(450);
+      const linkPrevented = await page.evaluate(() => {
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        document.getElementById('link').dispatchEvent(ev);
+        return ev.defaultPrevented;
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      check('リンク上の長押しはブラウザ標準メニューを優先', linkPrevented === false, linkPrevented);
+
+      // 長押し→（完全一致 HR を優先）
+      await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; });
+      await touch.draw(path2([150, 500], [320, 500]), { hold: 420 });
+      const hr = await page.evaluate(() => ({ sent: window.__sent.map((m) => m.action), calls: window.__calls }));
+      check('長押し → で「長押し →」の割り当て（→ 単体と区別）', hr.sent.includes('tab_duplicate') && !hr.calls.includes('forward'), hr);
+
+      // 長押し ↓→ は「長押し ↓→」が無いので ↓→ として動く
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await touch.draw(path2([200, 400], [200, 560], [360, 560]), { hold: 420 });
+      check('長押し ↓→ は未登録なら ↓→（タブを閉じる）', (await page.evaluate(() => window.__sent.map((m) => m.action))).includes('tab_close'));
+
+      // 途中で指を止める: ↓（止める）→
+      const fx = 412 - 16 - 24;
+      const fy = (await page.evaluate(() => window.innerHeight)) - 120 - 24;
+      await page.evaluate(() => { window.__sent.length = 0; });
+      // ボタンから ↑ に描いて途中で止め、← に描く（↑ 長押し ←）
+      s.bindings.push({ g: 'UHL', action: 'tab_new' });
+      await page.evaluate((st) => window.__setSettings(st), s);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: fx, y: fy }] });
+      for (const [x, yy] of path2([fx, fy], [fx, fy - 180]).slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: yy }] });
+        await sleep(12);
+      }
+      await sleep(650);
+      for (const [x, yy] of path2([fx, fy - 180], [fx - 180, fy - 180]).slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: yy }] });
+        await sleep(12);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      const mid = await page.evaluate(() => window.__sent.map((m) => m.action));
+      check('描く途中で指を止める（↑ 長押し ←）', mid.includes('tab_new') && !mid.includes('tab_prev'), mid);
+      await ctx.close();
+    }
+
     // ---------------------------------------------------------------- そのままなぞる（1タッチ）
     {
       const { ctx, page, touch } = await newPage(browser);
@@ -360,6 +436,29 @@ function path2(...segs) {
       await sleep(100);
       const cur = await page.textContent('#rec-current');
       check('記録ダイアログで描いたジェスチャーを認識', cur === '↓←', cur);
+
+      // 長押しを含めて記録（止めて待つ → ↓）
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: cx, y: cy }] });
+      await sleep(650);
+      for (const [x, y] of path2([cx, cy], [cx, cy + 130]).slice(1)) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        await sleep(10);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(100);
+      const curH = await page.textContent('#rec-current');
+      check('記録ダイアログで長押しを含めて記録', curH === '長押し ↓', curH);
+      await page.screenshot({ path: path.join(OUT, 'options-recorder-hold.png') });
+      // ボタンで入力し直す: 長押し → ↓ ←（↓← に戻す）
+      await page.click('.rec-buttons [data-dir="BS"]');
+      await page.click('.rec-buttons [data-dir="BS"]');
+      await page.click('.rec-buttons [data-dir="H"]');
+      await page.click('.rec-buttons [data-dir="H"]');
+      const hb = await page.textContent('#rec-current');
+      check('長押しボタンで追加（連続は不可）', hb === '長押し', hb);
+      await page.click('.rec-buttons [data-dir="BS"]');
+      await page.click('.rec-buttons [data-dir="D"]');
+      await page.click('.rec-buttons [data-dir="L"]');
       await page.selectOption('#rec-action', 'translate');
       await page.screenshot({ path: path.join(OUT, 'options-recorder.png') });
       await page.click('#rec-ok');

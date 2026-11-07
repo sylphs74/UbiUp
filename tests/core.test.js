@@ -120,3 +120,30 @@ test('ユーザーフォント: 設定の解決と不整合の補正', () => {
   const u = U.normalizeSettings({ font: { userFonts: [{ id: '../x' }, { id: 'ok1', name: 'A' }] } });
   assert.deepStrictEqual(u.font.userFonts.map((f) => f.id), ['ok1']);
 });
+
+test('長押し: 認識器への追加と連続の抑止', () => {
+  const r = new U.Recognizer({ minStroke: 30 });
+  r.start(0, 0);
+  assert.ok(r.hold());
+  assert.ok(!r.hold()); // 連続はしない
+  r.move(0, 60);
+  r.hold();
+  r.move(80, 60);
+  assert.strictEqual(r.gesture, 'HDHR');
+});
+
+test('長押し: 完全一致を優先し、無ければ長押しを除いた方向で探す', () => {
+  const s = U.normalizeSettings({ bindings: [
+    { g: 'H', action: 'scroll_top' }, { g: 'HR', action: 'tab_duplicate' }, { g: 'R', action: 'forward' }, { g: 'DR', action: 'tab_close' }
+  ] });
+  assert.strictEqual(U.findBinding(s, 'H').action, 'scroll_top');
+  assert.strictEqual(U.findBinding(s, 'HR').action, 'tab_duplicate');
+  assert.strictEqual(U.findBinding(s, 'HDR').action, 'tab_close');
+  assert.strictEqual(U.findBinding(s, 'DHR').action, 'tab_close');
+  assert.strictEqual(U.findBinding(s, 'HU'), null);
+  assert.ok(U.hasHoldStart(s));
+  assert.ok(!U.hasHoldStart(U.normalizeSettings({})));
+  assert.strictEqual(U.gestureToArrows('DHR'), '↓ 長押し →');
+  // "HH" は不正
+  assert.strictEqual(U.normalizeSettings({ bindings: [{ g: 'HH', action: 'back' }] }).bindings.length, 0);
+});

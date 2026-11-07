@@ -11,7 +11,7 @@
   const VERSION = 1;
 
   /** 方向記号 → 表示用矢印 */
-  const ARROWS = { U: '↑', D: '↓', L: '←', R: '→' };
+  const ARROWS = { U: '↑', D: '↓', L: '←', R: '→', H: '長押し' };
 
   /**
    * アクション一覧
@@ -88,6 +88,8 @@
       longpress: true, // ページ上で長押し → そのまま描く
       edge: false, // 画面端から描き始める
       longpressMs: 300,
+      holdMs: 500, // 描いている途中で指を止めたときに「長押し」とみなす時間
+      menuOnLinks: true, // リンク・画像・入力欄の上ではブラウザ標準の長押しメニューを優先
       edgeWidth: 28,
       // 認識
       minStroke: 30, // 1ストロークとみなす最短距離（画面 px）
@@ -168,7 +170,7 @@
     const s = deepMerge(clone(DEFAULTS), stored || {});
     if (!Array.isArray(s.bindings)) s.bindings = clone(DEFAULTS.bindings);
     s.bindings = s.bindings
-      .filter((b) => b && typeof b.g === 'string' && /^[UDLR]+$/.test(b.g) && ACTION_MAP[b.action])
+      .filter((b) => b && typeof b.g === 'string' && /^[UDLRH]+$/.test(b.g) && !/HH/.test(b.g) && ACTION_MAP[b.action])
       .map((b) => ({ g: b.g, action: b.action, param: b.param || '', newTab: !!b.newTab }));
     if (!isPlainObject(s.sites)) s.sites = {};
     if (!Array.isArray(s.font.userFonts)) s.font.userFonts = [];
@@ -180,13 +182,30 @@
     return s;
   }
 
+  /**
+   * 完全一致を優先し、無ければ「長押し」を除いた方向だけで探す
+   * （長押しで始めた ↓→ や、途中で指が止まった ↓→ も ↓→ として動くように）
+   */
   function findBinding(settings, g) {
     if (!g) return null;
-    return settings.bindings.find((b) => b.g === g) || null;
+    const exact = settings.bindings.find((b) => b.g === g);
+    if (exact) return exact;
+    const dirs = g.replace(/H/g, '');
+    if (!dirs || dirs === g) return null;
+    return settings.bindings.find((b) => b.g === dirs) || null;
+  }
+
+  /** 長押しで始まるジェスチャーが割り当てられているか */
+  function hasHoldStart(settings) {
+    return settings.bindings.some((b) => b.g[0] === 'H' && b.action !== 'none');
   }
 
   function gestureToArrows(g) {
-    return (g || '').split('').map((c) => ARROWS[c] || c).join('');
+    return (g || '').split('').map((c, i, a) => {
+      if (c !== 'H') return ARROWS[c] || c;
+      // 「長押し」の前後に区切りを入れて読みやすく
+      return (i > 0 ? ' ' : '') + ARROWS.H + (i < a.length - 1 ? ' ' : '');
+    }).join('');
   }
 
   /**
@@ -231,6 +250,17 @@
         return false;
       }
       this.dirs.push(dir);
+      return true;
+    }
+    /** 指を止めた（長押し）。直前も長押しなら何もしない */
+    hold() {
+      if (!this.anchor || this.dirs[this.dirs.length - 1] === 'H') return false;
+      if (this.dirs.length >= this.maxStrokes) {
+        this.overflow = true;
+        return false;
+      }
+      this.dirs.push('H');
+      if (this.last) this.anchor = { x: this.last.x, y: this.last.y };
       return true;
     }
     get gesture() {
@@ -390,6 +420,7 @@
     clone,
     normalizeSettings,
     findBinding,
+    hasHoldStart,
     gestureToArrows,
     Recognizer,
     recognizePoints,

@@ -187,7 +187,7 @@
     placeHud();
     const b = U.findBinding(S, g);
     ui.hudArrows.textContent = U.gestureToArrows(g) || '・';
-    ui.hudLabel.textContent = g ? (b ? actionLabel(b) : '（未割り当て）') : '';
+    ui.hudLabel.textContent = g ? (b ? actionLabel(b) : /^H+$/.test(g) ? 'そのまま描けます' : '（未割り当て）') : '';
     ui.hud.classList.toggle('none', !b);
     ui.hud.style.display = 'block';
   }
@@ -231,16 +231,36 @@
     rec.minStroke = S.gesture.minStroke;
     rec.maxStrokes = S.gesture.maxStrokes;
     rec.start(x, y);
-    session = { source, moved: false };
+    session = { source, moved: false, hx: x, hy: y };
     trailBegin(x, y);
     if (S.gesture.showHud) hudGesture('');
     document.documentElement.style.setProperty('-webkit-user-select', 'none', 'important');
+    armHold();
+  }
+  /** 指を止めたまま holdMs 経過したら「長押し」を追加 */
+  let holdTimer = 0;
+  function armHold() {
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      if (session && rec.hold()) {
+        hudGesture(rec.gesture);
+        buzz();
+      }
+    }, S.gesture.holdMs);
+  }
+  function addHold() {
+    if (session && rec.hold()) hudGesture(rec.gesture);
   }
   function moveGesture(x, y) {
     if (!session) return;
     const v = vp();
     const changed = rec.move(x, y, v.scale);
     if (rec.travel > 8) session.moved = true;
+    if (Math.hypot(x - session.hx, y - session.hy) * v.scale > 6) {
+      session.hx = x;
+      session.hy = y;
+      armHold();
+    }
     trailMove(x, y);
     if (changed) {
       hudGesture(rec.gesture);
@@ -249,6 +269,7 @@
   }
   function endGesture(execute) {
     if (!session) return '';
+    clearTimeout(holdTimer);
     const g = rec.gesture;
     const moved = session.moved;
     session = null;
@@ -310,6 +331,7 @@
         touch.armed = true;
         buzz();
         beginGesture('touch', touch.lx, touch.ly);
+        addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
       }, S.gesture.longpressMs);
     }
   }
@@ -405,14 +427,24 @@
     if (armed && session && session.source === 'touch') endGesture(false);
   }
 
+  const MENU_TARGET = 'a[href], img, video, audio, input, textarea, select, [contenteditable=""], [contenteditable="true"]';
+
   function onContextMenu(e) {
     if (!touch || !touch.armed) return;
     if (session && session.moved) {
       e.preventDefault();
-    } else {
-      // 動かさずに長押しを続けた → ブラウザ標準の長押しメニューを優先
-      cancelTouch();
+      return;
     }
+    // 動かさずに長押しを続けた:
+    //  長押しで始まるジェスチャーが割り当て済みなら UbiUp を優先（リンク・画像などの上は設定に従う）
+    const t = e.target && e.target.closest ? e.target : null;
+    const onMenuTarget = t && t.closest(MENU_TARGET);
+    if (U.hasHoldStart(S) && !(S.gesture.menuOnLinks && onMenuTarget)) {
+      e.preventDefault();
+      return;
+    }
+    // それ以外はブラウザ標準の長押しメニュー（リンクを開く・文字選択など）を優先
+    cancelTouch();
   }
 
   window.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });

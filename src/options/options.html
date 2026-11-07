@@ -53,8 +53,16 @@
           <input type="checkbox" class="switch" data-path="gesture.longpress">
         </label>
         <label class="row">
-          <span>長押しの時間</span>
+          <span>長押しの時間<small>ジェスチャーを始めるとき</small></span>
           <span class="range"><input type="range" min="150" max="800" step="25" data-path="gesture.longpressMs"><output data-for="gesture.longpressMs" data-unit=" ms"></output></span>
+        </label>
+        <label class="row">
+          <span>途中の長押しの時間<small>描いている途中で指を止めたとき「長押し」とみなすまで</small></span>
+          <span class="range"><input type="range" min="300" max="1200" step="50" data-path="gesture.holdMs"><output data-for="gesture.holdMs" data-unit=" ms"></output></span>
+        </label>
+        <label class="row switch-row">
+          <span>リンクや画像では長押しメニューを優先<small>長押しで始まるジェスチャーを登録しているとき、リンク・画像・入力欄の上ではブラウザ標準のメニューを出します</small></span>
+          <input type="checkbox" class="switch" data-path="gesture.menuOnLinks">
         </label>
         <label class="row switch-row">
           <span>画面の端から描く<small>左右の端から指を滑らせ始めるとジェスチャーになります</small></span>
@@ -248,10 +256,13 @@
           <button type="button" data-dir="D">↓</button>
           <button type="button" data-dir="L">←</button>
           <button type="button" data-dir="R">→</button>
+          <button type="button" data-dir="H" class="hold" title="長押し">長押し</button>
           <button type="button" data-dir="BS" title="1つ消す">⌫</button>
         </div>
       </div>
+      <p class="note rec-tip">描く前や途中で指を止めて待つと「長押し」が入ります（ボタンでも追加できます）。</p>
       <div class="rec-conflict" id="rec-conflict"></div>
+      <div class="note" id="rec-holdnote" hidden>長押しで始まるジェスチャーがあると、リンク・画像・入力欄以外の場所では、ブラウザ標準の長押しメニュー（文字の選択など）より UbiUp が優先されます。</div>
       <label class="row">
         <span>機能</span>
         <select id="rec-action"></select>
