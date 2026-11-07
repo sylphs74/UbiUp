@@ -28,6 +28,8 @@
     if (!host) return;
     const s = site();
     $('#s-gesture').checked = s.gesture !== false;
+    $('#s-direct').checked = s.direct !== false;
+    $('#s-direct').disabled = !S.gesture.direct || s.gesture === false;
     $('#s-fab').checked = s.fab !== false;
     $('#s-fab').disabled = !S.gesture.fab || s.gesture === false;
     $('#s-font').checked = fontActive();
@@ -57,6 +59,7 @@
       save();
     });
     $('#s-gesture').addEventListener('change', (e) => patchSite({ gesture: e.target.checked ? undefined : false }));
+    $('#s-direct').addEventListener('change', (e) => patchSite({ direct: e.target.checked ? undefined : false }));
     $('#s-fab').addEventListener('change', (e) => patchSite({ fab: e.target.checked ? undefined : false }));
     $('#s-font').addEventListener('change', (e) => {
       const v = e.target.checked;

@@ -477,6 +477,7 @@
       li.className = 'site';
       const tags = [];
       if (s.gesture === false) tags.push('ジェスチャー OFF');
+      if (s.direct === false) tags.push('なぞって描く OFF');
       if (s.fab === false) tags.push('ボタン非表示');
       if (s.font === true) tags.push('フォント ON');
       if (s.font === false) tags.push('フォント OFF');

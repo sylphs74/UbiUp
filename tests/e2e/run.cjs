@@ -34,6 +34,8 @@ const PAGE = (meta) => `<!doctype html><html><head><meta charset="utf-8">${meta}
 <div id="rel">親 20px<span id="child">子 .5em</span></div>
 <span class="fa fa-home" id="icon">x</span>
 <pre id="code">const a = 1;</pre>
+<div id="hs" style="overflow-x:auto;white-space:nowrap;width:300px;height:60px;background:#efe"><span style="display:inline-block;width:1400px">横スクロール領域 →→→</span></div>
+<div id="car" style="touch-action:pan-y;height:60px;background:#fee">カルーセル（touch-action: pan-y）</div>
 ${PARAS}
 <div id="dyn"></div>
 </body></html>`;
@@ -126,6 +128,65 @@ function path2(...segs) {
       await touch.draw([[200, 400], [201, 401]], { hold: 420 });
       const idle = await page.evaluate(() => window.__calls.length + window.__sent.length);
       check('長押しして動かさなければ何も実行しない', idle === 0, idle);
+      await ctx.close();
+    }
+
+    // ---------------------------------------------------------------- そのままなぞる（1タッチ）
+    {
+      const { ctx, page, touch } = await newPage(browser);
+      await touch.draw(path2([300, 520], [100, 520]), { hold: 0 });
+      check('なぞるだけ（待ちなし）で ← 「戻る」', (await page.evaluate(() => window.__calls)).includes('back'));
+
+      await touch.draw(path2([100, 600], [280, 600], [280, 420]), {
+        hold: 0,
+        before: async () => page.screenshot({ path: path.join(OUT, 'gesture-direct.png') })
+      });
+      await sleep(200);
+      const sc = await page.evaluate(() => (window.__store.settings.sites[location.hostname] || {}).scale);
+      check('なぞるだけで →↑ 「文字を大きく」', sc === 110, sc);
+
+      // ↓→ は縦から始まるのでスクロール扱い（実行しない）
+      await page.evaluate(() => { window.__sent.length = 0; window.scrollTo(0, 0); });
+      await touch.draw(path2([200, 400], [200, 600], [360, 600]), { hold: 0 });
+      await sleep(300);
+      const vs = await page.evaluate(() => ({ sent: window.__sent.length, y: window.scrollY }));
+      check('縦から始まる動きはスクロールのまま（↓→ は実行しない）', vs.sent === 0, vs);
+
+      // 横スクロール要素の上ではページ本来の横スクロール
+      await page.evaluate(() => { window.scrollTo(0, 0); window.__calls.length = 0; });
+      await sleep(200);
+      const hb = await page.locator('#hs').boundingBox();
+      await page.evaluate((y) => window.scrollTo(0, y), Math.max(0, hb.y - 300));
+      await sleep(200);
+      const hb2 = await page.locator('#hs').boundingBox();
+      await touch.draw(path2([hb2.x + 250, hb2.y + 30], [hb2.x + 40, hb2.y + 30]), { hold: 0 });
+      await sleep(400);
+      const hsr = await page.evaluate(() => ({ calls: window.__calls.length, sl: document.getElementById('hs').scrollLeft }));
+      check('横スクロール要素の上ではジェスチャーにしない', hsr.calls === 0 && hsr.sl > 50, hsr);
+
+      const cb = await page.locator('#car').boundingBox();
+      await touch.draw(path2([cb.x + 250, cb.y + 30], [cb.x + 40, cb.y + 30]), { hold: 0 });
+      const car = await page.evaluate(() => window.__calls.length);
+      check('touch-action: pan-y（カルーセル等）の上ではジェスチャーにしない', car === 0, car);
+
+      // 文字列を選択中は使わない
+      await page.evaluate(() => {
+        const r = document.createRange();
+        r.selectNodeContents(document.getElementById('p1'));
+        getSelection().removeAllRanges();
+        getSelection().addRange(r);
+      });
+      await touch.draw(path2([300, 520], [100, 520]), { hold: 0 });
+      const selc = await page.evaluate(() => window.__calls.length);
+      check('文字列を選択中はなぞって描かない', selc === 0, selc);
+      await page.evaluate(() => getSelection().removeAllRanges());
+
+      // サイト別に OFF
+      await page.evaluate(() => window.__setSettings(Object.assign({}, window.__store.settings, { sites: { 'ubiup.test': { direct: false } } })));
+      await sleep(100);
+      await touch.draw(path2([300, 520], [100, 520]), { hold: 0 });
+      const off = await page.evaluate(() => window.__calls.length);
+      check('サイト別に「なぞって描く」を OFF', off === 0, off);
       await ctx.close();
     }
 

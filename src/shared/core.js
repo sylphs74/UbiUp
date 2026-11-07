@@ -83,6 +83,7 @@
     gesture: {
       enabled: true,
       // トリガー
+      direct: true, // ページを指1本でそのまま横になぞる（1タッチ・待ち時間なし）
       fab: true, // フローティングボタンからドラッグ / タップでパッド
       longpress: true, // ページ上で長押し → そのまま描く
       edge: false, // 画面端から描き始める
@@ -136,7 +137,7 @@
       // { id, name, format, size, added }
       userFonts: []
     },
-    // host → { gesture?: bool, font?: bool, scale?: number, fab?: bool }
+    // host → { gesture?: bool, direct?: bool, font?: bool, scale?: number, fab?: bool, dark?: bool }
     sites: {}
   };
 

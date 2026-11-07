@@ -23,6 +23,7 @@
   const site = () => S.sites[host] || {};
   const gestureActive = () => S.gesture.enabled && site().gesture !== false;
   const fabVisible = () => gestureActive() && S.gesture.fab && site().fab !== false;
+  const directActive = () => S.gesture.direct && site().direct !== false;
   const fontActive = () => (site().font !== undefined ? site().font : S.font.enabled);
   const effectiveScale = () => {
     const s = site();
@@ -301,6 +302,8 @@
       beginGesture('touch', t.clientX, t.clientY);
       return;
     }
+    // 指1本でそのまま描く: 横方向に動かし始めたらジェスチャー（判定は最初の touchmove で行う）
+    touch.direct = directActive() && !blocksDirect(e.target);
     if (S.gesture.longpress) {
       touch.timer = setTimeout(() => {
         if (!touch) return;
@@ -309,6 +312,34 @@
         beginGesture('touch', touch.lx, touch.ly);
       }, S.gesture.longpressMs);
     }
+  }
+
+  const DIRECT_DECIDE = 6; // この距離（画面 px）動いた時点で方向を判定
+  const DIRECT_RATIO = 1.2; // 横 > 縦 × この比率なら横方向とみなす
+  const NO_DIRECT_TAGS = /^(INPUT|TEXTAREA|SELECT|OPTION|VIDEO|AUDIO|CANVAS|IFRAME|EMBED|OBJECT)$/;
+
+  /** 横方向のドラッグをページ側が使う場所では「そのまま描く」を使わない */
+  function blocksDirect(target) {
+    const root = document.documentElement;
+    const v = window.visualViewport;
+    // ピンチで拡大中（横スクロールで見回す必要がある）
+    if (v && v.width < root.clientWidth - 2) return true;
+    // ページ自体が横スクロールする
+    if (root.scrollWidth > root.clientWidth + 8 && getComputedStyle(document.body || root).overflowX !== 'hidden') return true;
+    // 文字列を選択中（選択範囲の調整と競合する）
+    const sel = window.getSelection && window.getSelection();
+    if (sel && !sel.isCollapsed && String(sel).trim()) return true;
+    for (let el = target; el && el.nodeType === 1 && el !== root; el = el.parentElement) {
+      if (NO_DIRECT_TAGS.test(el.tagName) || el.isContentEditable) return true;
+      const cs = getComputedStyle(el);
+      const ta = cs.touchAction;
+      // カルーセル等が横スワイプを自前で扱う（touch-action: pan-y / none など）
+      if (ta && ta !== 'auto' && ta !== 'manipulation' && !ta.includes('pan-x')) return true;
+      // 横スクロールできる要素（表、コード、横並びリスト等）
+      if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1) return true;
+      if (el.draggable && el.tagName !== 'A' && el.tagName !== 'IMG') return true;
+    }
+    return false;
   }
 
   function findTouch(list) {
@@ -329,7 +360,21 @@
     touch.ly = t.clientY;
     if (!touch.armed) {
       const v = vp();
-      if (Math.hypot(t.clientX - touch.x, t.clientY - touch.y) * v.scale > SLOP) cancelTouch();
+      const dx = (t.clientX - touch.x) * v.scale;
+      const dy = (t.clientY - touch.y) * v.scale;
+      const dist = Math.hypot(dx, dy);
+      if (touch.direct && !touch.decided && dist >= DIRECT_DECIDE) {
+        touch.decided = true;
+        if (Math.abs(dx) > Math.abs(dy) * DIRECT_RATIO) {
+          clearTimeout(touch.timer);
+          touch.armed = true;
+          beginGesture('touch', touch.x, touch.y);
+          if (e.cancelable) e.preventDefault();
+          moveGesture(t.clientX, t.clientY);
+          return;
+        }
+      }
+      if (dist > SLOP) cancelTouch();
       return;
     }
     if (e.cancelable) e.preventDefault();
