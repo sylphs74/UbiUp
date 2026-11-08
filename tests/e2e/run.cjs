@@ -305,6 +305,47 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- 重いページ（タイマーより先にブラウザの長押しが届く）
+    {
+      const { ctx, page } = await newPage(browser);
+      const cdp = await ctx.newCDPSession(page);
+      const lb = await page.locator('#link').boundingBox();
+      const x = lb.x + 80;
+      const y = lb.y + lb.height / 2;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      // メインスレッドを 600ms 塞ぎ、その直後にブラウザの長押し（contextmenu）が届いた状況を再現
+      const r = await page.evaluate(([px, py]) => {
+        const end = performance.now() + 600;
+        while (performance.now() < end) { /* busy */ }
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: px, clientY: py });
+        document.elementFromPoint(px, py).dispatchEvent(ev);
+        return { prevented: ev.defaultPrevented, hud: window.__ubiupDebug.hudVisible(), text: window.__ubiupDebug.hudText() };
+      }, [x, y]);
+      for (let i = 1; i <= 10; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + i * 15 }] });
+        await sleep(12);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(300);
+      const sent = await page.evaluate(() => window.__sent.map((m) => m.type + ':' + (m.active === false ? 'bg' : 'fg')));
+      check('重いページでもブラウザの長押しを合図にジェスチャー開始（メニューを出さない）', r.prevented && r.hud && /長押し/.test(r.text) && sent.includes('open:bg'), { r, sent });
+
+      // 入力欄の上では従来どおり標準メニュー
+      const ib = await page.locator('#inp').boundingBox();
+      await page.locator('#inp').scrollIntoViewIfNeeded();
+      const ib2 = await page.locator('#inp').boundingBox();
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: ib2.x + 30, y: ib2.y + ib2.height / 2 }] });
+      const ri = await page.evaluate(() => {
+        const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+        document.getElementById('inp').dispatchEvent(ev);
+        return ev.defaultPrevented;
+      });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      check('入力欄ではブラウザの長押しメニューのまま', ri === false, ri);
+      void ib;
+      await ctx.close();
+    }
+
     // ---------------------------------------------------------------- ジェスチャー開始の通知
     {
       const U = require(path.join(ROOT, 'src/shared/core.js'));

@@ -392,19 +392,25 @@
     // 指1本でそのまま描く: 横方向に動かし始めたらジェスチャー（判定は最初の touchmove で行う）
     touch.direct = directActive() && !blocksDirect(e.target);
     if (S.gesture.longpress) {
-      touch.timer = setTimeout(() => {
-        if (!touch) return;
-        touch.armed = true;
-        if (S.gesture.startFeedback === 'show') buzz();
-        beginGesture('touch', touch.lx, touch.ly, touch.ctx);
-        addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
-        // 描き始めるまでの猶予。この間はブラウザの長押しより UbiUp を優先する
-        if (S.gesture.drawWindowMs > 0) {
-          touch.inWindow = true;
-          touch.win = setTimeout(onDrawWindowEnd, S.gesture.drawWindowMs);
-        }
-      }, S.gesture.longpressMs);
+      touch.longpress = true;
+      touch.timer = setTimeout(armLongPress, S.gesture.longpressMs);
     }
+  }
+
+  /** 長押しでジェスチャーを開始（タイマー、またはブラウザの長押しの合図で呼ばれる） */
+  function armLongPress() {
+    if (!touch || touch.armed || !touch.longpress) return false;
+    clearTimeout(touch.timer);
+    touch.armed = true;
+    if (S.gesture.startFeedback === 'show') buzz();
+    beginGesture('touch', touch.lx, touch.ly, touch.ctx);
+    addHold(); // 長押しで始めたジェスチャーは「長押し」から始まる
+    // 描き始めるまでの猶予。この間はブラウザの長押しより UbiUp を優先する
+    if (S.gesture.drawWindowMs > 0) {
+      touch.inWindow = true;
+      touch.win = setTimeout(onDrawWindowEnd, S.gesture.drawWindowMs);
+    }
+    return true;
   }
 
   const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
@@ -596,7 +602,10 @@
   const MENU_TARGET = 'a[href], img, video, audio, input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
   function onContextMenu(e) {
-    if (!touch || !touch.armed) return;
+    if (!touch) return;
+    // 重いページではタイマーが遅れ、ブラウザの長押しが先に届くことがある。
+    // そのときはブラウザの長押しを合図に、ここで長押しジェスチャーを開始する
+    if (!touch.armed && !armLongPress()) return;
     if (session && session.moved) {
       e.preventDefault();
       return;
