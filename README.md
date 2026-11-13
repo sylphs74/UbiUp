@@ -85,6 +85,8 @@ Sleipnir のジェスチャー操作をイメージしています。表示中�
 
 PC 版 Vivaldi / Chrome は `vivaldi://extensions` / `chrome://extensions` から同じ手順で読み込めます。
 
+> Android 版 Vivaldi では、フォルダから読み込んだ拡張機能がブラウザの再起動で消えることがあります。その場合は `ubiup-<version>-sideload.zip`（`bash scripts/build.sh --sideload` で作成）を、ファイルマネージャーと Vivaldi を分割画面にして `vivaldi://extensions` へドラッグ＆ドロップしてください。この zip は拡張機能 ID が固定（`ooiddeookapnajocmgfjdnpbfajabcfp`）なので、入れ直しても設定が残ります。
+
 ## 注意点
 
 - ブラウザの内部ページ（`vivaldi://` など）や拡張機能ストアのページでは動作しません
