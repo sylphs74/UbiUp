@@ -437,6 +437,25 @@ function path2(...segs) {
       const inp = await page.evaluate(() => window.__sent.length + window.__calls.length);
       check('入力欄の上では長押しジェスチャーにしない', inp === 0, inp);
 
+      // リンク専用の割り当てをリンク以外で描いた → 実行せず案内
+      await page.evaluate(() => {
+        const cur = JSON.parse(JSON.stringify(window.__ubiupDebug.settings));
+        cur.bindings.push({ g: 'DRU', action: 'link_bookmark' });
+        return window.__setSettings(cur);
+      });
+      await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; window.scrollTo(0, 0); });
+      await sleep(200);
+      const pb = await page.locator('#p1').boundingBox();
+      await touch.draw(path2([pb.x + 150, pb.y + 10], [pb.x + 150, pb.y + 160], [pb.x + 300, pb.y + 160], [pb.x + 300, pb.y + 10]), {
+        hold: 420,
+        before: async () => {
+          const h = await page.evaluate(() => window.__ubiupDebug.hudText());
+          check('リンク専用の割り当てはリンク以外では「リンクの上でのみ」と表示', /リンクの上でのみ: リンクをブックマークに追加/.test(h), h);
+        }
+      });
+      const afterOff = await page.evaluate(() => ({ sent: window.__sent.length, hud: window.__ubiupDebug.hudText() }));
+      check('リンク以外では実行せず「リンクの上で描いてください」', afterOff.sent === 0 && /リンクの上で描いてください/.test(afterOff.hud), afterOff);
+
       // ボタン → パッドでリンクの上に描く
       await page.evaluate(() => { window.scrollTo(0, 0); window.__sent.length = 0; });
       await sleep(300);

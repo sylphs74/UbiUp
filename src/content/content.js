@@ -203,8 +203,11 @@
     const b = U.findBinding(S, g, gctx);
     ui.hudArrows.textContent = U.gestureToArrows(g) || '・';
     const where = gctx && gctx.link ? t('リンク: {host}', { host: shortHost(gctx.link) }) : gctx && gctx.image ? t('画像') : '';
+    const onlyOnLink = !b && g ? linkOnlyBinding(g, gctx) : null;
     ui.hudLabel.textContent = g
-      ? (b ? actionLabel(b) : /^H+$/.test(g) ? (where ? t('{where}（そのまま描けます）', { where }) : t('そのまま描けます')) : t('（未割り当て）'))
+      ? (b ? actionLabel(b)
+        : onlyOnLink ? t('リンクの上でのみ: {a}', { a: actionLabel(onlyOnLink) })
+          : /^H+$/.test(g) ? (where ? t('{where}（そのまま描けます）', { where }) : t('そのまま描けます')) : t('（未割り当て）'))
       : where;
     ui.hud.classList.toggle('none', !b);
     ui.hud.style.display = 'block';
@@ -804,9 +807,23 @@
   window.addEventListener('resize', onViewport);
 
   // ---------------------------------------------------------------- actions
+  /** リンク（画像）の上でだけ使える割り当て。リンク以外で描いたときの案内用 */
+  function linkOnlyBinding(g, gctx) {
+    if (gctx && gctx.link && gctx.image) return null;
+    const lb = U.findBinding(S, g, { link: 'x', linkText: '', image: 'x' });
+    return lb && U.scopeOf(lb) === 'link' ? lb : null;
+  }
+
   function runGesture(g, gctx) {
     const b = U.findBinding(S, g, gctx);
-    if (!b || b.action === 'none') return;
+    if (!b || b.action === 'none') {
+      const lb = !b && linkOnlyBinding(g, gctx);
+      if (lb) {
+        const a = U.ACTION_MAP[lb.action];
+        hudMessage(a && a.target === 'image' ? '画像の上で描いてください' : 'リンクの上で描いてください', 1400);
+      }
+      return;
+    }
     runBinding(b, gctx);
   }
 

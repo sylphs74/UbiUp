@@ -126,6 +126,7 @@
     '右側にタブがありません': 'No tabs to the right',
     '{n} 個のタブを再読み込みしました': 'Reloaded {n} tabs',
     'フォルダ名': 'Folder',
+    'リンクの上でのみ: {a}': 'On links only: {a}',
     'ブックマークの保存先': 'Bookmark folder',
     '「ブックマークに追加」で使うフォルダ。フォルダ名を指定したジェスチャーは、この中にフォルダを作ります': 'Used by "Add bookmark". Gestures with a folder name create that folder inside it.',
     '自動（ブックマークバー）': 'Auto (bookmarks bar)',
