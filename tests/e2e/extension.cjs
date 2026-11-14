@@ -52,8 +52,13 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 10000 });
     const extId = new URL(sw.url()).host;
     check('拡張機能を読み込み', !!extId, extId);
-    await sleep(500);
-    for (const p of ctx.pages()) if (p.url().includes('options.html')) await p.close(); // 初回に開く設定画面
+    // 初回に拡張機能が自動で開く設定画面を待ってから閉じる（後から開くと以降の操作と競合する）
+    {
+      const isOpt = (pg) => pg.url().includes('/src/options/options.html');
+      let auto = ctx.pages().find(isOpt);
+      if (!auto) auto = await ctx.waitForEvent('page', { predicate: isOpt, timeout: 5000 }).catch(() => null);
+      if (auto) await auto.close();
+    }
 
     // ---------------------------------------------------------------- 設定画面でフォント取り込み
     const opt = await ctx.newPage();
@@ -332,8 +337,15 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       if (!sw2) sw2 = await ctx2.waitForEvent('serviceworker', { timeout: 10000 });
       const id2 = new URL(sw2.url()).host;
       const names = await sw2.evaluate(() => ({ name: chrome.i18n.getMessage('extName'), ui: chrome.i18n.getUILanguage() }));
-      const p = await ctx2.newPage();
-      await p.goto(`chrome-extension://${id2}/src/options/options.html`);
+      // インストール直後に拡張機能自身が設定画面を開く（onInstalled）。
+      // 自分で開くとそのナビゲーションと競合するので、自動で開いた画面を使う
+      const isOptions = (pg) => pg.url().startsWith(`chrome-extension://${id2}/src/options/options.html`);
+      let p = ctx2.pages().find(isOptions);
+      if (!p) p = await ctx2.waitForEvent('page', { predicate: isOptions, timeout: 5000 }).catch(() => null);
+      if (!p) {
+        p = await ctx2.newPage();
+        await p.goto(`chrome-extension://${id2}/src/options/options.html`);
+      }
       await p.waitForSelector('.binding');
       const add = await p.textContent('#add-binding');
       check('英語環境: 拡張名と設定画面が英語', names.name === 'UbiUp - Touch Gestures & Fonts' && /Add gesture/.test(add), { names, add });
