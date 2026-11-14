@@ -536,6 +536,41 @@
     }
   }
 
+  // ------------------------------------------------------------ bookmarks
+  async function renderBookmarkFolders() {
+    const card = $('#bookmark-card');
+    if (!U.apiAvailable('bookmarks', chrome)) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    const sel = $('#bookmark-folder');
+    const tree = await chrome.bookmarks.getTree();
+    sel.innerHTML = '';
+    const add = (value, label) => {
+      const o = document.createElement('option');
+      o.value = value;
+      o.textContent = label;
+      sel.appendChild(o);
+    };
+    add('', t('自動（ブックマークバー）'));
+    const walk = (nodes, depth) => {
+      for (const n of nodes || []) {
+        if (n.url) continue;
+        add(n.id, '\u3000'.repeat(depth) + (n.title || t('（名前なし）')));
+        walk(n.children, depth + 1);
+      }
+    };
+    walk(tree[0] && tree[0].children, 0);
+    sel.value = [...sel.options].some((o) => o.value === S.bookmarkFolder) ? S.bookmarkFolder : '';
+  }
+  function bindBookmarkFolders() {
+    $('#bookmark-folder').addEventListener('change', (e) => {
+      S.bookmarkFolder = e.target.value;
+      save(true);
+    });
+  }
+
   // ------------------------------------------------------------ backup
   function bindBackup() {
     $('#export').addEventListener('click', () => {
@@ -603,6 +638,7 @@
     renderBindings();
     renderSites();
     renderUserFonts();
+    renderBookmarkFolders().catch(() => {});
     I.apply(document);
   }
 
@@ -616,6 +652,7 @@
     bindTestPad();
     bindBackup();
     bindUserFonts();
+    bindBookmarkFolders();
     bindTabs();
     $('#add-binding').addEventListener('click', () => openRecorder(-1));
   })();

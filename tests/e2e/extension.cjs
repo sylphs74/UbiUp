@@ -213,6 +213,20 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
         out.folder = await exec('bookmark_add', tab, { param: 'UbiUp テスト' });
         const f = (await chrome.bookmarks.search({ title: 'UbiUp テスト' })).find((b) => !b.url);
         out.inFolder = f ? (await chrome.bookmarks.getChildren(f.id)).map((b) => b.url) : null;
+        out.folderParent = f ? f.parentId : null;
+        // 以前の版で「その他のブックマーク」に入ったものは、追加し直すと保存先へ移す
+        const stray = await chrome.bookmarks.create({ parentId: '2', title: 'stray', url: 'https://strict.test/stray' });
+        out.strayFix = await exec('link_bookmark', tab, { link: 'https://strict.test/stray', linkText: 'stray' });
+        out.strayParent = (await chrome.bookmarks.get(stray.id))[0].parentId;
+        // 設定で保存先フォルダを選ぶ
+        const chosen = await chrome.bookmarks.create({ parentId: '1', title: 'あとで読む' });
+        const st = (await chrome.storage.local.get('settings')).settings;
+        st.bookmarkFolder = chosen.id;
+        await chrome.storage.local.set({ settings: st });
+        out.chosen = await exec('link_bookmark', tab, { link: 'https://strict.test/chosen', linkText: 'chosen' });
+        out.chosenKids = (await chrome.bookmarks.getChildren(chosen.id)).map((b) => b.url);
+        st.bookmarkFolder = '';
+        await chrome.storage.local.set({ settings: st });
         out.linkBm = await exec('link_bookmark', tab, { link: 'https://strict.test/linked2', linkText: 'リンク2' });
         out.rl = await exec('reading_list_add', tab, {});
         out.rl2 = await exec('reading_list_add', tab, {});
@@ -236,9 +250,12 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
         out.moveLeft = await exec('tab_move_left', await get(), {});
         return out;
       });
-      check('ブックマークに追加 / 重複 / 追加・解除', r.add1 === 'ブックマークに追加しました' && r.add2 === 'すでにブックマークに追加されています' && r.bm === 1 && r.toggle === 'ブックマークを解除しました' && r.bmAfterToggle === 0, r);
-      check('フォルダを指定してブックマーク（フォルダを作成）', r.inFolder && r.inFolder.includes('https://strict.test/browser'), r.inFolder);
-      check('リンクをブックマーク', r.linkBm === 'ブックマークに追加しました', r.linkBm);
+      const bmMsg = (x) => x && x.message === '「{f}」にブックマークしました';
+      check('ブックマークに追加（ブックマークバーへ）/ 重複 / 追加・解除', bmMsg(r.add1) && r.add2 === 'すでにブックマークに追加されています' && r.bm === 1 && r.toggle === 'ブックマークを解除しました' && r.bmAfterToggle === 0, r);
+      check('フォルダを指定してブックマーク（ブックマークバーの中に作成）', r.inFolder && r.inFolder.includes('https://strict.test/browser') && r.folderParent === '1', [r.inFolder, r.folderParent]);
+      check('リンクをブックマーク', bmMsg(r.linkBm), r.linkBm);
+      check('「その他のブックマーク」にあったものは保存先へ移動', r.strayFix && r.strayFix.message === '「{f}」に移動しました' && r.strayParent === '1', [r.strayFix, r.strayParent]);
+      check('設定で選んだ保存先フォルダに追加', r.chosenKids.includes('https://strict.test/chosen'), r.chosenKids);
       check('リーディングリストに追加 / 重複', r.rl === 'リーディングリストに追加しました' && r.rl2 === 'すでにリーディングリストにあります' && r.rlCount === 1, [r.rl, r.rl2, r.rlCount]);
       check('タブの固定・ミュート', r.pinned === true && r.muted === true, [r.pin, r.mute]);
       check('ページのズーム', r.zoom > 1.05 && Math.abs(r.zoom2 - 1) < 0.01, [r.zoomIn, r.zoom, r.zoom2]);

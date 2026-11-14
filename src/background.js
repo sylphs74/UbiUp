@@ -104,25 +104,61 @@ async function siblings(tab) {
 const UNSUPPORTED = 'このブラウザでは使えない機能です';
 const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
-/** フォルダ名（空なら既定の場所）。同名のフォルダが無ければ作る */
-async function bookmarkFolder(name) {
+/**
+ * 保存先の既定フォルダ。
+ *   設定で選んだフォルダ → 無ければブックマークバー（Vivaldi ではブックマーク画面の最上位に表示される）。
+ *   API の既定（「その他のブックマーク」）は Vivaldi のモバイル版で表示されないため使わない。
+ */
+async function defaultFolder() {
+  const r = await chrome.storage.local.get(KEY);
+  const pref = r[KEY] && r[KEY].bookmarkFolder;
+  if (pref) {
+    try {
+      const [n] = await chrome.bookmarks.get(pref);
+      if (n && !n.url) return n;
+    } catch (e) { /* 削除されたフォルダ → 既定へ */ }
+  }
+  const [root] = await chrome.bookmarks.getTree();
+  const kids = (root && root.children) || [];
+  return kids.find((k) => k.folderType === 'bookmarks-bar') || kids.find((k) => k.id === '1') || kids[0];
+}
+
+/** 「その他のブックマーク」（Vivaldi のモバイル版では見えない場所） */
+async function hiddenOtherFolderId() {
+  const [root] = await chrome.bookmarks.getTree();
+  const kids = (root && root.children) || [];
+  const other = kids.find((k) => k.folderType === 'other') || kids.find((k) => k.id === '2');
+  return other ? other.id : null;
+}
+
+/** 保存先フォルダ（フォルダ名の指定があれば既定フォルダの中に探し、無ければ作る） */
+async function targetFolder(name) {
+  const base = await defaultFolder();
   name = (name || '').trim();
-  if (!name) return undefined;
-  const hits = await chrome.bookmarks.search({ title: name });
-  const folder = hits.find((b) => !b.url);
-  if (folder) return folder.id;
-  const created = await chrome.bookmarks.create({ title: name });
-  return created.id;
+  if (!name) return base;
+  const children = await chrome.bookmarks.getChildren(base.id);
+  const found = children.find((b) => !b.url && b.title === name);
+  if (found) return found;
+  return chrome.bookmarks.create({ parentId: base.id, title: name });
 }
 
 async function addBookmark(url, title, folderName) {
   if (!U.apiAvailable('bookmarks')) return UNSUPPORTED;
   if (!U.isSafeUrl(url)) return 'ブックマークできないページです';
+  const folder = await targetFolder(folderName);
   const existing = await chrome.bookmarks.search({ url });
-  if (existing.length) return 'すでにブックマークに追加されています';
-  const parentId = await bookmarkFolder(folderName);
-  await chrome.bookmarks.create(Object.assign({ title: title || url, url }, parentId ? { parentId } : {}));
-  return folderName ? { message: '「{f}」にブックマークしました', vars: { f: folderName.trim() } } : 'ブックマークに追加しました';
+  if (existing.length) {
+    // 以前の版で見えない場所に保存されたものは、保存先へ移す
+    const hidden = await hiddenOtherFolderId();
+    const stray = existing.filter((b) => b.parentId === hidden && hidden !== folder.id);
+    if (stray.length && stray.length === existing.length) {
+      await chrome.bookmarks.move(stray[0].id, { parentId: folder.id });
+      return { message: '「{f}」に移動しました', vars: { f: folder.title } };
+    }
+    return 'すでにブックマークに追加されています';
+  }
+  await chrome.bookmarks.create({ parentId: folder.id, title: title || url, url });
+  return { message: '「{f}」にブックマークしました', vars: { f: folder.title || 'ブックマーク' } };
 }
 
 async function toggleBookmark(url, title, folderName) {

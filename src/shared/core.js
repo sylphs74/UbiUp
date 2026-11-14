@@ -130,6 +130,7 @@
   const DEFAULTS = {
     version: VERSION,
     uiLang: 'auto', // 表示言語: auto（ブラウザの言語）/ ja / en
+    bookmarkFolder: '', // ブックマークの保存先フォルダの id（空 = ブックマークバー）
     gesture: {
       enabled: true,
       // トリガー
@@ -243,6 +244,7 @@
       }
     }
     if (!['auto', 'ja', 'en'].includes(s.uiLang)) s.uiLang = 'auto';
+    if (typeof s.bookmarkFolder !== 'string') s.bookmarkFolder = '';
     if (!isPlainObject(s.sites)) s.sites = {};
     if (!Array.isArray(s.font.userFonts)) s.font.userFonts = [];
     s.font.userFonts = s.font.userFonts
