@@ -300,7 +300,7 @@
         <select id="rec-action"></select>
       </label>
       <label class="row" id="rec-param-row">
-        <span>URL</span>
+        <span id="rec-param-label">URL</span>
         <input type="text" id="rec-param" placeholder="https://example.com/?q=%s" autocapitalize="off" spellcheck="false">
       </label>
       <label class="row" id="rec-open-row">
@@ -311,6 +311,7 @@
           <option value="bg">バックグラウンドのタブ</option>
         </select>
       </label>
+      <p class="note rec-unsupported" id="rec-unsupported" hidden>この機能は、今お使いのブラウザでは使えません（拡張機能から操作できる仕組みがありません）。</p>
       <p class="note" id="rec-scope-note" hidden>リンク（画像）の上で描いたときだけ使われます。リンク以外の場所での同じジェスチャーとは別に割り当てられます。</p>
       <div class="rec-actions">
         <button type="button" class="btn ghost" id="rec-delete">削除</button>

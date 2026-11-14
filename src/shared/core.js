@@ -43,6 +43,27 @@
     { id: 'tab_next', group: 'タブ', label: '次のタブ', where: 'bg' },
     { id: 'tab_prev', group: 'タブ', label: '前のタブ', where: 'bg' },
     { id: 'tab_close_others', group: 'タブ', label: '他のタブをすべて閉じる', where: 'bg' },
+    { id: 'tab_close_right', group: 'タブ', label: '右側のタブをすべて閉じる', where: 'bg' },
+    { id: 'tab_reload_all', group: 'タブ', label: 'すべてのタブを再読み込み', where: 'bg' },
+    { id: 'tab_pin', group: 'タブ', label: 'タブの固定を切り替え', where: 'bg' },
+    { id: 'tab_mute', group: 'タブ', label: 'タブのミュートを切り替え', where: 'bg' },
+    { id: 'tab_move_left', group: 'タブ', label: 'タブを左へ移動', where: 'bg' },
+    { id: 'tab_move_right', group: 'タブ', label: 'タブを右へ移動', where: 'bg' },
+
+    // ブラウザの機能（ブラウザが対応する拡張機能 API を使う。api = 必要な API）
+    { id: 'bookmark_add', group: 'ブラウザ', label: 'ブックマークに追加', where: 'bg', api: 'bookmarks', param: 'folder' },
+    { id: 'bookmark_toggle', group: 'ブラウザ', label: 'ブックマークの追加／解除', where: 'bg', api: 'bookmarks', param: 'folder' },
+    { id: 'reading_list_add', group: 'ブラウザ', label: 'リーディングリストに追加', where: 'bg', api: 'readingList' },
+    { id: 'private_tab_new', group: 'ブラウザ', label: '新しいプライベートタブ', where: 'bg', api: 'windows' },
+    { id: 'zoom_in', group: 'ブラウザ', label: 'ページを拡大（ズーム）', where: 'bg', api: 'zoom' },
+    { id: 'zoom_out', group: 'ブラウザ', label: 'ページを縮小（ズーム）', where: 'bg', api: 'zoom' },
+    { id: 'zoom_reset', group: 'ブラウザ', label: 'ズームを元に戻す', where: 'bg', api: 'zoom' },
+    { id: 'screenshot', group: 'ブラウザ', label: '表示中の画面を画像で保存', where: 'bg', api: 'capture' },
+    { id: 'open_history', group: 'ブラウザ', label: '履歴を開く', where: 'bg' },
+    { id: 'open_bookmarks', group: 'ブラウザ', label: 'ブックマークを開く', where: 'bg' },
+    { id: 'open_downloads', group: 'ブラウザ', label: 'ダウンロードを開く', where: 'bg' },
+    { id: 'open_browser_settings', group: 'ブラウザ', label: 'ブラウザの設定を開く', where: 'bg' },
+    { id: 'open_extensions', group: 'ブラウザ', label: '拡張機能の管理を開く', where: 'bg' },
 
     { id: 'copy_url', group: 'ページ', label: 'URL をコピー', where: 'content' },
     { id: 'copy_title_url', group: 'ページ', label: 'タイトルと URL をコピー', where: 'content' },
@@ -65,6 +86,9 @@
     { id: 'link_share', group: 'リンク（リンクの上で描く）', label: 'リンクを共有', where: 'content', target: 'link' },
     { id: 'image_newtab', group: 'リンク（リンクの上で描く）', label: '画像を新しいタブで開く', where: 'content', target: 'image' },
     { id: 'image_bgtab', group: 'リンク（リンクの上で描く）', label: '画像をバックグラウンドで開く', where: 'content', target: 'image' },
+    { id: 'link_bookmark', group: 'リンク（リンクの上で描く）', label: 'リンクをブックマークに追加', where: 'bg', target: 'link', api: 'bookmarks', param: 'folder' },
+    { id: 'link_reading_list', group: 'リンク（リンクの上で描く）', label: 'リンクをリーディングリストに追加', where: 'bg', target: 'link', api: 'readingList' },
+    { id: 'link_private', group: 'リンク（リンクの上で描く）', label: 'リンクをプライベートタブで開く', where: 'bg', target: 'link', api: 'windows' },
 
     { id: 'font_toggle', group: 'フォント', label: 'カスタムフォントの切替（このサイト）', where: 'content' },
     { id: 'font_bigger', group: 'フォント', label: '文字を大きく（このサイト）', where: 'content' },
@@ -454,6 +478,20 @@
     }
   }
 
+  /** この環境でアクションに必要な拡張機能 API が使えるか（chrome が無い node では常に true） */
+  function apiAvailable(api, c) {
+    c = c || root.chrome;
+    if (!api || !c) return true;
+    switch (api) {
+      case 'bookmarks': return !!(c.bookmarks && c.bookmarks.create);
+      case 'readingList': return !!(c.readingList && c.readingList.addEntry);
+      case 'windows': return !!(c.windows && c.windows.create);
+      case 'zoom': return !!(c.tabs && c.tabs.setZoom);
+      case 'capture': return !!(c.tabs && c.tabs.captureVisibleTab);
+      default: return true;
+    }
+  }
+
   /** 表示用のラベル（現在の表示言語） */
   function actionLabel(id) {
     const a = ACTION_MAP[id];
@@ -499,6 +537,7 @@
     clone,
     normalizeSettings,
     findBinding,
+    apiAvailable,
     actionLabel,
     groupLabel,
     presetLabel,

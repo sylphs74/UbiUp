@@ -979,6 +979,21 @@
     hudMessage('文字サイズ {n}%', 900, { n: next });
   }
 
+  /** スクリーンショットをファイルとして保存（ダウンロード） */
+  function saveImage(dataUrl) {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `screenshot-${(location.hostname || 'page').replace(/[^a-z0-9.-]/gi, '_')}-${stamp}.png`;
+    a.style.display = 'none';
+    document.documentElement.appendChild(a);
+    a.click();
+    a.remove();
+    hudMessage('画面を保存しました', 1000);
+  }
+
   function runBinding(b, gctx) {
     const def = U.ACTION_MAP[b.action];
     if (!def) return;
@@ -986,7 +1001,9 @@
     if (def.target === 'link' && !gctx.link) return hudMessage('リンクの上で描いてください');
     if (def.target === 'image' && !gctx.image) return hudMessage('画像の上で描いてください');
     if (def.where === 'bg') {
-      sendBg({ type: 'exec', action: b.action, param: b.param, open: b.open });
+      sendBg({ type: 'exec', action: b.action, param: b.param, open: b.open, link: gctx.link, linkText: gctx.linkText }).then((res) => {
+        if (res && res.dataUrl) saveImage(res.dataUrl);
+      });
       return;
     }
     const fn = contentActions[b.action];

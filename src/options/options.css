@@ -216,3 +216,4 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 6px; font-size: 1
 .binding .g { position: relative; }
 .binding .g .scope { display: block; font-size: 10px; letter-spacing: 0; font-weight: 600; opacity: .85; margin-top: 1px; }
 .binding.link-scope .g { background: #2b4a8a; }
+.rec-unsupported { color: var(--danger); }

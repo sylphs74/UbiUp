@@ -100,8 +100,152 @@ async function siblings(tab) {
   return tabs.sort((a, b) => a.index - b.index);
 }
 
+// ---------------------------------------------------------------- browser features
+const UNSUPPORTED = 'このブラウザでは使えない機能です';
+const ZOOM_STEPS = [0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+/** フォルダ名（空なら既定の場所）。同名のフォルダが無ければ作る */
+async function bookmarkFolder(name) {
+  name = (name || '').trim();
+  if (!name) return undefined;
+  const hits = await chrome.bookmarks.search({ title: name });
+  const folder = hits.find((b) => !b.url);
+  if (folder) return folder.id;
+  const created = await chrome.bookmarks.create({ title: name });
+  return created.id;
+}
+
+async function addBookmark(url, title, folderName) {
+  if (!U.apiAvailable('bookmarks')) return UNSUPPORTED;
+  if (!U.isSafeUrl(url)) return 'ブックマークできないページです';
+  const existing = await chrome.bookmarks.search({ url });
+  if (existing.length) return 'すでにブックマークに追加されています';
+  const parentId = await bookmarkFolder(folderName);
+  await chrome.bookmarks.create(Object.assign({ title: title || url, url }, parentId ? { parentId } : {}));
+  return folderName ? { message: '「{f}」にブックマークしました', vars: { f: folderName.trim() } } : 'ブックマークに追加しました';
+}
+
+async function toggleBookmark(url, title, folderName) {
+  if (!U.apiAvailable('bookmarks')) return UNSUPPORTED;
+  if (!U.isSafeUrl(url)) return 'ブックマークできないページです';
+  const existing = await chrome.bookmarks.search({ url });
+  if (existing.length) {
+    for (const b of existing) await chrome.bookmarks.remove(b.id);
+    return 'ブックマークを解除しました';
+  }
+  return addBookmark(url, title, folderName);
+}
+
+async function addReadingList(url, title) {
+  if (!U.apiAvailable('readingList')) return UNSUPPORTED;
+  if (!/^https?:/.test(url || '')) return 'リーディングリストに追加できないページです';
+  const found = await chrome.readingList.query({ url }).catch(() => []);
+  if (found && found.length) return 'すでにリーディングリストにあります';
+  await chrome.readingList.addEntry({ url, title: title || url, hasBeenRead: false });
+  return 'リーディングリストに追加しました';
+}
+
+async function openPrivate(url) {
+  if (!U.apiAvailable('windows')) return UNSUPPORTED;
+  try {
+    await chrome.windows.create(Object.assign({ incognito: true }, url ? { url } : {}));
+    return null;
+  } catch (e) {
+    return 'プライベートタブを開けませんでした';
+  }
+}
+
+async function stepZoom(tab, dir) {
+  if (!U.apiAvailable('zoom')) return UNSUPPORTED;
+  if (dir === 0) {
+    await chrome.tabs.setZoom(tab.id, 0);
+    return 'ズームを元に戻しました';
+  }
+  const cur = await chrome.tabs.getZoom(tab.id);
+  let next = dir > 0 ? ZOOM_STEPS.find((z) => z > cur + 0.001) : [...ZOOM_STEPS].reverse().find((z) => z < cur - 0.001);
+  if (!next) next = cur;
+  await chrome.tabs.setZoom(tab.id, next);
+  return { message: 'ズーム {n}%', vars: { n: Math.round(next * 100) } };
+}
+
+/** ブラウザの内部ページ（chrome:// は Vivaldi では vivaldi:// として開かれる） */
+const INTERNAL = {
+  open_history: 'chrome://history/',
+  open_bookmarks: 'chrome://bookmarks/',
+  open_downloads: 'chrome://downloads/',
+  open_browser_settings: 'chrome://settings/',
+  open_extensions: 'chrome://extensions/'
+};
+async function openInternal(action, tab) {
+  try {
+    await chrome.tabs.create({ url: INTERNAL[action], index: tab.index + 1 });
+    return null;
+  } catch (e) {
+    return 'このブラウザでは開けないページです';
+  }
+}
+
 async function exec(action, tab, msg) {
+  if (INTERNAL[action]) return openInternal(action, tab);
   switch (action) {
+    case 'bookmark_add':
+      return addBookmark(tab.url, tab.title, msg.param);
+    case 'bookmark_toggle':
+      return toggleBookmark(tab.url, tab.title, msg.param);
+    case 'link_bookmark':
+      return addBookmark(msg.link, msg.linkText, msg.param);
+    case 'reading_list_add':
+      return addReadingList(tab.url, tab.title);
+    case 'link_reading_list':
+      return addReadingList(msg.link, msg.linkText);
+    case 'private_tab_new':
+      return openPrivate();
+    case 'link_private':
+      return U.isSafeUrl(msg.link) ? openPrivate(msg.link) : '開けない URL です';
+    case 'zoom_in':
+      return stepZoom(tab, 1);
+    case 'zoom_out':
+      return stepZoom(tab, -1);
+    case 'zoom_reset':
+      return stepZoom(tab, 0);
+    case 'screenshot': {
+      if (!U.apiAvailable('capture')) return UNSUPPORTED;
+      try {
+        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+        return { dataUrl };
+      } catch (e) {
+        return '画面を保存できませんでした';
+      }
+    }
+    case 'tab_pin':
+      await chrome.tabs.update(tab.id, { pinned: !tab.pinned });
+      return tab.pinned ? 'タブの固定を解除しました' : 'タブを固定しました';
+    case 'tab_mute': {
+      const muted = !!(tab.mutedInfo && tab.mutedInfo.muted);
+      await chrome.tabs.update(tab.id, { muted: !muted });
+      return muted ? 'ミュートを解除しました' : 'タブをミュートしました';
+    }
+    case 'tab_move_left':
+    case 'tab_move_right': {
+      const tabs = await siblings(tab);
+      const i = tabs.findIndex((t) => t.id === tab.id);
+      const j = i + (action === 'tab_move_right' ? 1 : -1);
+      if (j < 0 || j >= tabs.length) return action === 'tab_move_right' ? 'いちばん右のタブです' : 'いちばん左のタブです';
+      await chrome.tabs.move(tab.id, { index: tabs[j].index });
+      return null;
+    }
+    case 'tab_close_right': {
+      const tabs = await siblings(tab);
+      const ids = tabs.filter((t) => t.index > tab.index && !t.pinned).map((t) => t.id);
+      if (!ids.length) return '右側にタブがありません';
+      await chrome.tabs.remove(ids);
+      return { message: '{n} 個のタブを閉じました', vars: { n: ids.length } };
+    }
+    case 'tab_reload_all': {
+      const tabs = await siblings(tab);
+      for (const t of tabs) chrome.tabs.reload(t.id).catch(() => {});
+      return { message: '{n} 個のタブを再読み込みしました', vars: { n: tabs.length } };
+    }
     case 'reload_nocache':
       await chrome.tabs.reload(tab.id, { bypassCache: true });
       return null;

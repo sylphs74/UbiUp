@@ -318,7 +318,7 @@
       }
       const o = document.createElement('option');
       o.value = a.id;
-      o.textContent = U.actionLabel(a.id);
+      o.textContent = U.actionLabel(a.id) + (U.apiAvailable(a.api, chrome) ? '' : t('（このブラウザでは未対応）'));
       groups[a.group].appendChild(o);
     }
     select.value = selected || 'back';
@@ -355,7 +355,10 @@
         $('.g', li).appendChild(tag);
       }
       $('.name', li).textContent = U.actionLabel(b.action);
-      $('.param', li).textContent = a && a.param ? (b.param || t('（URL 未設定）')) + (OPEN_LABEL[b.open] ? t(OPEN_LABEL[b.open]) : '') : '';
+      $('.param', li).textContent = a && a.param === 'url'
+        ? (b.param || t('（URL 未設定）')) + (OPEN_LABEL[b.open] ? t(OPEN_LABEL[b.open]) : '')
+        : a && a.param === 'folder' && b.param ? t('フォルダ: {f}', { f: b.param }) : '';
+      if (a && !U.apiAvailable(a.api, chrome)) $('.param', li).textContent = t('このブラウザでは未対応です');
       li.addEventListener('click', () => openRecorder(i));
       ul.appendChild(li);
     }
@@ -383,8 +386,13 @@
     $('#rec-holdnote').hidden = recG[0] !== 'H' || U.hasHoldStart(S);
     const act = U.ACTION_MAP[$('#rec-action').value];
     const needParam = !!(act && act.param);
+    const isUrl = needParam && act.param === 'url';
     $('#rec-param-row').hidden = !needParam;
-    $('#rec-open-row').hidden = !needParam;
+    $('#rec-open-row').hidden = !isUrl;
+    $('#rec-param-label').textContent = isUrl ? 'URL' : t('フォルダ名');
+    $('#rec-param').placeholder = isUrl ? 'https://example.com/?q=%s' : t('空欄なら標準の場所');
+    const unsupported = act && !U.apiAvailable(act.api, chrome);
+    $('#rec-unsupported').hidden = !unsupported;
     $('#rec-scope-note').hidden = scope !== 'link';
     $('#rec-ok').disabled = !recG;
     $('#rec-delete').hidden = recIndex < 0;
@@ -450,9 +458,9 @@
         g: recG,
         action,
         param: U.ACTION_MAP[action].param ? $('#rec-param').value.trim() : '',
-        open: U.ACTION_MAP[action].param ? $('#rec-open').value : 'current'
+        open: U.ACTION_MAP[action].param === 'url' ? $('#rec-open').value : 'current'
       };
-      if (entry.param && !U.isSafeUrl(entry.param.replace(/%[utshlk%]/g, 'x'))) {
+      if (entry.param && U.ACTION_MAP[action].param === 'url' && !U.isSafeUrl(entry.param.replace(/%[utshlk%]/g, 'x'))) {
         toast(t('http(s) の URL を指定してください'));
         return;
       }

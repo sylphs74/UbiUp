@@ -196,6 +196,78 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       check('リンク上で 長押し ↓ でバックグラウンドのタブに開く（元のタブはそのまま）', linked && !linked.active && self && self.active, tabs);
     }
 
+    // ---------------------------------------------------------------- ブラウザの機能（v1.1）
+    {
+      const p4 = await ctx.newPage();
+      await p4.goto('https://strict.test/browser');
+      await sleep(400);
+      const r = await sw.evaluate(async () => {
+        const [tab] = await chrome.tabs.query({ url: 'https://strict.test/browser' });
+        const get = async () => (await chrome.tabs.query({ url: 'https://strict.test/browser' }))[0];
+        const out = {};
+        out.add1 = await exec('bookmark_add', tab, {});
+        out.add2 = await exec('bookmark_add', tab, {});
+        out.bm = (await chrome.bookmarks.search({ url: 'https://strict.test/browser' })).length;
+        out.toggle = await exec('bookmark_toggle', tab, {});
+        out.bmAfterToggle = (await chrome.bookmarks.search({ url: 'https://strict.test/browser' })).length;
+        out.folder = await exec('bookmark_add', tab, { param: 'UbiUp テスト' });
+        const f = (await chrome.bookmarks.search({ title: 'UbiUp テスト' })).find((b) => !b.url);
+        out.inFolder = f ? (await chrome.bookmarks.getChildren(f.id)).map((b) => b.url) : null;
+        out.linkBm = await exec('link_bookmark', tab, { link: 'https://strict.test/linked2', linkText: 'リンク2' });
+        out.rl = await exec('reading_list_add', tab, {});
+        out.rl2 = await exec('reading_list_add', tab, {});
+        out.rlCount = (await chrome.readingList.query({ url: 'https://strict.test/browser' })).length;
+        out.pin = await exec('tab_pin', tab, {});
+        out.pinned = (await get()).pinned;
+        await exec('tab_pin', await get(), {});
+        out.mute = await exec('tab_mute', await get(), {});
+        out.muted = (await get()).mutedInfo.muted;
+        out.zoomIn = await exec('zoom_in', await get(), {});
+        out.zoom = await chrome.tabs.getZoom(tab.id);
+        out.zoomReset = await exec('zoom_reset', await get(), {});
+        out.zoom2 = await chrome.tabs.getZoom(tab.id);
+        const shot = await exec('screenshot', await get(), {});
+        out.shot = shot && shot.dataUrl ? shot.dataUrl.slice(0, 22) : shot;
+        const before = (await chrome.tabs.query({})).length;
+        out.hist = await exec('open_history', await get(), {});
+        const tabsNow = await chrome.tabs.query({});
+        out.histTab = tabsNow.some((t) => /^chrome:\/\/history/.test(t.url || t.pendingUrl || ''));
+        out.tabsDelta = tabsNow.length - before;
+        out.moveLeft = await exec('tab_move_left', await get(), {});
+        return out;
+      });
+      check('ブックマークに追加 / 重複 / 追加・解除', r.add1 === 'ブックマークに追加しました' && r.add2 === 'すでにブックマークに追加されています' && r.bm === 1 && r.toggle === 'ブックマークを解除しました' && r.bmAfterToggle === 0, r);
+      check('フォルダを指定してブックマーク（フォルダを作成）', r.inFolder && r.inFolder.includes('https://strict.test/browser'), r.inFolder);
+      check('リンクをブックマーク', r.linkBm === 'ブックマークに追加しました', r.linkBm);
+      check('リーディングリストに追加 / 重複', r.rl === 'リーディングリストに追加しました' && r.rl2 === 'すでにリーディングリストにあります' && r.rlCount === 1, [r.rl, r.rl2, r.rlCount]);
+      check('タブの固定・ミュート', r.pinned === true && r.muted === true, [r.pin, r.mute]);
+      check('ページのズーム', r.zoom > 1.05 && Math.abs(r.zoom2 - 1) < 0.01, [r.zoomIn, r.zoom, r.zoom2]);
+      check('スクリーンショット', r.shot === 'data:image/png;base64,', r.shot);
+      check('履歴を開く', r.histTab && r.tabsDelta === 1, [r.hist, r.histTab]);
+
+      // 実際のジェスチャーから（content script → background）
+      await sw.evaluate(async () => {
+        const st = (await chrome.storage.local.get('settings')).settings;
+        st.bindings = st.bindings.filter((b) => b.g !== 'R');
+        st.bindings.push({ g: 'R', action: 'bookmark_toggle', param: '', open: 'current' });
+        await chrome.storage.local.set({ settings: st });
+        // 先のテストで付いたブックマークを外してから
+        for (const b of await chrome.bookmarks.search({ url: 'https://strict.test/browser' })) await chrome.bookmarks.remove(b.id);
+      });
+      await p4.bringToFront();
+      await sleep(300);
+      const c4 = await ctx.newCDPSession(p4);
+      await c4.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 500 }] });
+      for (let i = 1; i <= 12; i++) {
+        await c4.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 100 + i * 18, y: 500 }] });
+        await sleep(12);
+      }
+      await c4.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(800);
+      const viaGesture = await sw.evaluate(async () => (await chrome.bookmarks.search({ url: 'https://strict.test/browser' })).length);
+      check('ジェスチャー（→）でブックマーク', viaGesture === 1, viaGesture);
+    }
+
     // ---------------------------------------------------------------- 削除
     await opt.bringToFront();
     opt.on('dialog', (d) => d.accept());
