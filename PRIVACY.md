@@ -1,6 +1,6 @@
 # UbiUp プライバシーポリシー / Privacy Policy
 
-最終更新 / Last updated: 2026-11-14
+最終更新 / Last updated: 2026-11-15
 
 ## 日本語
 
@@ -32,8 +32,8 @@ UbiUp（以下「本拡張機能」）は、利用者の個人情報や閲覧情
 
 | 権限 | 用途 |
 | --- | --- |
-| すべてのサイトへのアクセス | ページ上で描いたジェスチャーの認識、フォント設定の適用、URL からのフォント取り込み |
-| タブ | タブを閉じる・切り替える・バックグラウンドで開くなどの操作、ポップアップでのサイト判定 |
+| すべてのサイトへのアクセス | ページ上で描いたジェスチャーの認識、フォント設定の適用、「画面を画像で保存」、URL からのフォント取り込み |
+| タブ | タブを閉じる・切り替える・固定する・バックグラウンドで開くなどの操作、ポップアップでのサイト判定 |
 | 最近閉じたタブ | 「閉じたタブを開き直す」 |
 | ブックマーク | ジェスチャーでブックマークに追加・解除（ブックマークの内容を読み取って送信することはありません） |
 | リーディングリスト | ジェスチャーでリーディングリストに追加 |
@@ -73,8 +73,8 @@ Actions such as "Translate", "Search" and "Open URL" simply open that page in yo
 
 | Permission | Used for |
 | --- | --- |
-| Access to all sites | Recognizing gestures drawn on pages, applying font settings, importing fonts from a URL |
-| Tabs | Closing, switching and opening tabs (including background tabs); identifying the site in the popup |
+| Access to all sites | Recognizing gestures drawn on pages, applying font settings, "Save screenshot", importing fonts from a URL |
+| Tabs | Closing, switching, pinning and opening tabs (including background tabs); identifying the site in the popup |
 | Recently closed tabs | "Reopen closed tab" |
 | Bookmarks | Adding or removing a bookmark with a gesture (bookmarks are never read out or sent anywhere) |
 | Reading list | Adding a page to the reading list with a gesture |
