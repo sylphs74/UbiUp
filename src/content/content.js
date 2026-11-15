@@ -270,8 +270,14 @@
     return U.actionLabel(b.action);
   }
 
+  /** 振動。ページを一度もタップしていない間はブラウザが振動を拒否する（警告がコンソールに出る）ので呼ばない */
+  function canVibrate() {
+    if (!navigator.vibrate) return false;
+    const ua = navigator.userActivation;
+    return !ua || ua.hasBeenActive;
+  }
   function buzz(force) {
-    if ((force || S.gesture.vibrate) && navigator.vibrate) {
+    if ((force || S.gesture.vibrate) && canVibrate()) {
       try { navigator.vibrate(force ? 20 : 12); } catch (e) { /* ignore */ }
     }
   }
@@ -1088,7 +1094,12 @@
     try {
       const key = U.userFontKey(id);
       const r = await chrome.storage.local.get(key);
-      if (!r[key]) throw new Error('font data not found');
+      if (!r[key]) {
+        // 一覧にはあるが本体が無い（設定画面で読み込み直す必要がある）。ページでは代わりのフォントで表示する
+        userFaces.set(id, 'error');
+        console.info('[UbiUp] 取り込んだフォントのデータが見つかりません。設定画面でフォントを読み込み直してください');
+        return;
+      }
       const face = new FontFace(U.userFontFamily(id), base64ToBuffer(r[key]), { display: 'swap' });
       await face.load();
       if (userFaces.get(id) !== 'loading') return; // 途中で切り替えられた

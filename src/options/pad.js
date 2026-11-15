@@ -29,7 +29,7 @@
           ctx.arc(holdAt.x, holdAt.y, 16, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
-          if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* ignore */ }
+          if (navigator.vibrate && (!navigator.userActivation || navigator.userActivation.hasBeenActive)) try { navigator.vibrate(12); } catch (e) { /* ignore */ }
           if (opts.onChange) opts.onChange(rec.gesture);
         }
       }, opts.getHoldMs ? opts.getHoldMs() : 500);

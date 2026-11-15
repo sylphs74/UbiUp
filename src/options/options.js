@@ -214,7 +214,14 @@
       $('.del', li).textContent = t('削除');
       $('.umeta', li).textContent = `${f.format.toUpperCase()}・${fmtSize(f.size)}`;
       loadFace(f.id).then(() => { nm.style.fontFamily = `"${U.userFontFamily(f.id)}", sans-serif`; })
-        .catch(() => { $('.umeta', li).textContent += t('・データがありません'); });
+        .catch(() => {
+          // 一覧にはあるのに本体が無い（読み込み直すまでページでは代わりのフォントで表示される）
+          li.classList.add('missing');
+          $('.umeta', li).textContent += t('・データがありません');
+          if (S.font.preset === 'user:' + f.id) {
+            setStatus(t('使用中のフォント「{name}」のデータが見つかりません。削除して、もう一度ファイルから読み込んでください', { name: f.name }), true);
+          }
+        });
       $('.use', li).addEventListener('click', () => {
         S.font.preset = 'user:' + f.id;
         S.font.enabled = true;

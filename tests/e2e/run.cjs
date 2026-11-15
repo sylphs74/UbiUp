@@ -354,6 +354,26 @@ function path2(...segs) {
         s.gesture.startFeedback = mode;
         const { ctx, page } = await newPage(browser, { settings: s });
         const cdp = await ctx.newCDPSession(page);
+        if (mode === 'vibrate') {
+          // ページをまだ一度もタップしていない間はブラウザが振動を拒否する（コンソールに警告が出る）ので呼ばない
+          // テスト環境では最初からタップ済み扱いになるため、未タップの状態を再現する
+          const act0 = await page.evaluate(() => {
+            Object.defineProperty(navigator, 'userActivation', { configurable: true, value: { hasBeenActive: false, isActive: false } });
+            return navigator.userActivation.hasBeenActive;
+          });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] });
+          await sleep(450);
+          const vib0 = await page.evaluate(() => window.__vib.slice());
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await sleep(200);
+          await page.evaluate(() => { delete navigator.userActivation; });
+          check('ページを一度もタップしていない間は振動を呼ばない', act0 === false && vib0.length === 0, { act0, vib0 });
+        }
+        // 1 回タップしてから（振動はタップ後に使える）
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await sleep(150);
+        await page.evaluate(() => { window.__vib.length = 0; });
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 200, y: 600 }] });
         await sleep(450);
         const atStart = await page.evaluate(() => ({ hud: window.__ubiupDebug.hudVisible(), vib: window.__vib.slice() }));

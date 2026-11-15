@@ -338,6 +338,7 @@
     '読み込み中…': 'Loading…',
     '「{names}」を追加しました': 'Added: {names}',
     '・データがありません': ' · data missing',
+    '使用中のフォント「{name}」のデータが見つかりません。削除して、もう一度ファイルから読み込んでください': 'The data for the font in use, "{name}", is missing. Delete it and load the file again.',
     '使う': 'Use',
     '名前': 'Rename',
     '使用中': 'In use',

@@ -301,6 +301,30 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       return { data: !!(await chrome.storage.local.get(k))[k], preset: s.font.preset, n: s.font.userFonts.length };
     }, 'ufont:' + mono.id);
     check('フォントを削除するとデータも消える', before && !after.data && !after.preset.includes(mono.id), after);
+    // 一覧にあるのにデータが無いフォントを使っている: 設定画面ではっきり知らせる
+    {
+      await sw.evaluate(async () => {
+        const s = (await chrome.storage.local.get('settings')).settings;
+        s.font.userFonts.push({ id: 'gone1', name: 'Lost Font', format: 'ttf', size: 1000, added: Date.now() });
+        s.font.preset = 'user:gone1';
+        await chrome.storage.local.set({ settings: s });
+      });
+      await opt.reload();
+      await opt.waitForFunction(() => document.querySelector('#ufont-status').classList.contains('error'), null, { timeout: 5000 }).catch(() => {});
+      const miss = await opt.evaluate(() => ({
+        status: document.querySelector('#ufont-status').textContent,
+        error: document.querySelector('#ufont-status').classList.contains('error'),
+        missing: !!document.querySelector('.ufont.missing')
+      }));
+      check('データが無いフォントを使用中なら設定画面で知らせる', miss.error && miss.missing && /Lost Font/.test(miss.status), miss);
+      await sw.evaluate(async () => {
+        const s = (await chrome.storage.local.get('settings')).settings;
+        s.font.userFonts = s.font.userFonts.filter((f) => f.id !== 'gone1');
+        s.font.preset = 'sans';
+        await chrome.storage.local.set({ settings: s });
+      });
+      await opt.reload();
+    }
     // 大きな日本語フォントをページで使ったときの所要時間
     if (CJK) {
       const cjk = await sw.evaluate(async () => {
