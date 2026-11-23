@@ -205,6 +205,10 @@
           <span>文字サイズ<small>サイトごとの倍率はジェスチャーやポップアップで変更できます</small></span>
           <span class="range"><input type="range" min="50" max="300" step="5" data-path="font.scale"><output data-for="font.scale" data-unit="%"></output></span>
         </label>
+        <label class="row switch-row">
+          <span>PC 向けページの文字を自動で拡大<small>スマホ用の表示に対応しておらず、縮小して表示されるページで、文字を読みやすい大きさにします（拡大の方法が「文字だけ拡大」のとき）</small></span>
+          <input type="checkbox" class="switch" data-path="font.autoFit">
+        </label>
         <label class="row">
           <span>行間<small>0 = サイトのまま</small></span>
           <span class="range"><input type="range" min="0" max="3" step="0.1" data-path="font.lineHeight"><output data-for="font.lineHeight" data-unit=""></output></span>

@@ -365,6 +365,10 @@
     'そのままなぞって描く': 'Swipe to draw',
     'カスタムフォント': 'Custom font',
     '簡易ダークモード': 'Simple dark mode',
+    '自動拡大 OFF': 'Auto-enlarge off',
+    '縮小表示のページを自動で拡大': 'Enlarge text on zoomed-out pages',
+    'PC 向けページの文字を自動で拡大': 'Auto-enlarge text on desktop pages',
+    'スマホ用の表示に対応しておらず、縮小して表示されるページで、文字を読みやすい大きさにします（拡大の方法が「文字だけ拡大」のとき）': 'On pages without a mobile layout that are shown zoomed out, makes the text a readable size (when the scaling method is "Text only")',
     'このサイトの設定をリセット': 'Reset this site',
     'このページでは拡張機能を利用できません。': 'Extensions can\'t run on this page.',
     '設定を開く': 'Open settings'

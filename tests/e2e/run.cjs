@@ -606,6 +606,78 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- PC 向けページの自動拡大
+    {
+      // jikasei.me のように viewport が無く、幅 900px で組まれたページ（スマホでは縮小表示される）
+      const DESK = `<!doctype html><html><head><meta charset="utf-8"><style>
+        body{font-size:14px;line-height:180%;margin:0;background:#f6f6f6}
+        #inner{width:900px;margin:0 auto;padding:1.5em 2.5em;background:#fff}
+        h1{font-size:180%} .small{font-size:10px}
+      </style></head><body><div id="inner"><h1 id="h1">見出し</h1>
+      ${'<p class="tp">源柔ゴシックは、源ノ角ゴシックを元に角を丸めて丸ゴシック風にしたフリーフォントです。商用利用も可能です。</p>'.repeat(10)}
+      <div class="small" id="sm">スポンサードリンク</div></div></body></html>`;
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const open = async (mut, html = DESK) => {
+        const s = U.clone(U.DEFAULTS);
+        if (mut) mut(s);
+        const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
+        await ctx.route('https://desk.test/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+        const page = await ctx.newPage();
+        await page.addInitScript((v) => { window.__UBIUP_INIT = v; }, s);
+        await page.addInitScript(MOCK);
+        await page.addInitScript(CORE);
+        await page.addInitScript(CONTENT);
+        await page.goto('https://desk.test/');
+        await page.waitForFunction(() => document.readyState === 'complete');
+        await sleep(400);
+        return { ctx, page };
+      };
+      const measure = (page) => page.evaluate(() => {
+        const p = document.querySelector('.tp');
+        const cs = getComputedStyle(p);
+        const lines = p.getClientRects();
+        return {
+          fit: window.__ubiupDebug.autoFit, scale: window.__ubiupDebug.textScale(),
+          fs: parseFloat(cs.fontSize), lh: parseFloat(cs.lineHeight),
+          h1: parseFloat(getComputedStyle(document.getElementById('h1')).fontSize),
+          onScreen: parseFloat(cs.fontSize) / (document.documentElement.clientWidth / screen.width),
+          docW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth
+        };
+      });
+      {
+        const { ctx, page } = await open();
+        const m = await measure(page);
+        check(`PC 向けページ: 画面上の本文が ${m.onScreen.toFixed(1)}px（倍率 ${m.fit && m.fit.factor}）`, m.fit && m.fit.factor > 2 && m.onScreen >= 14 && m.onScreen <= 16, m);
+        check('自動拡大で行間も同じ比率で広がる（行が重ならない）', Math.abs(m.lh / m.fs - 1.8) < 0.02, m);
+        check('自動拡大で見出しも同じ比率', Math.abs(m.h1 / m.fs - 1.8) < 0.05, m);
+        check('自動拡大でページの幅は変わらない', m.docW <= m.clientW + 1, m);
+        // 文字サイズの倍率と掛け合わせる
+        await page.evaluate(() => window.__ubiupDebug.saveSite({ scale: 120 }));
+        await sleep(300);
+        const m2 = await measure(page);
+        check('文字サイズ 120% は自動拡大の倍率に掛け合わせる', Math.abs(m2.fs / m.fs - 1.2) < 0.02, { m, m2 });
+        // サイトごとに OFF
+        await page.evaluate(() => window.__ubiupDebug.saveSite({ scale: undefined, autoFit: false }));
+        await sleep(300);
+        const m3 = await page.evaluate(() => ({ fs: getComputedStyle(document.querySelector('.tp')).fontSize, lh: getComputedStyle(document.querySelector('.tp')).lineHeight, inline: document.querySelector('.tp').getAttribute('style') }));
+        check('サイトごとに自動拡大を OFF にすると元に戻る', m3.fs === '14px' && m3.lh === '25.2px' && !m3.inline, m3);
+        await ctx.close();
+      }
+      {
+        const { ctx, page } = await open((s) => { s.font.autoFit = false; });
+        const m = await measure(page);
+        check('自動拡大 OFF では PC 向けページも変更しない', m.fs === 14 && m.scale === 1, m);
+        await ctx.close();
+      }
+      {
+        // スマホ向けのページ（viewport あり）は変更しない
+        const { ctx, page } = await open(null, DESK.replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">').replace('width:900px', 'max-width:900px'));
+        const m = await measure(page);
+        check('スマホ向けのページでは自動拡大しない', m.fs === 14 && m.scale === 1, m);
+        await ctx.close();
+      }
+    }
+
     // ---------------------------------------------------------------- フォント
     {
       const U = require(path.join(ROOT, 'src/shared/core.js'));

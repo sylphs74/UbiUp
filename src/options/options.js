@@ -530,6 +530,7 @@
       if (s.font === false) tags.push(t('フォント OFF'));
       if (s.scale) tags.push(t('文字 {n}%', { n: s.scale }));
       if (s.dark) tags.push(t('ダーク'));
+      if (s.autoFit === false) tags.push(t('自動拡大 OFF'));
       li.innerHTML = '<div class="host"></div><div class="tags"></div><button class="btn small ghost"></button>';
       $('button', li).textContent = t('削除');
       $('.host', li).textContent = h;

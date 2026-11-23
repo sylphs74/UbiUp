@@ -1187,12 +1187,32 @@
       for (const r of list) this.collect(r, targets);
       const sizes = targets.map((el) => parseFloat(getComputedStyle(el).fontSize) || 0);
       for (const a of anc) this.setSize(a, parseFloat(a.dataset.ubiupFs) * this.scale);
+      const lhs = targets.map((el, i) => (sizes[i] ? getComputedStyle(el).lineHeight : ''));
       targets.forEach((el, i) => {
         if (!sizes[i]) return;
         el.dataset.ubiupFs = String(sizes[i]);
         el.dataset.ubiupFsPrev = el.style.getPropertyValue('font-size') + '|' + el.style.getPropertyPriority('font-size');
         this.setSize(el, +(sizes[i] * this.scale).toFixed(2));
       });
+      this.fixLineHeights(targets, sizes, lhs);
+    },
+    /**
+     * 行間が親から px で受け継がれている（例: body { line-height: 180% }）と、文字だけ大きくなって行が重なる。
+     * 拡大前の「行間 ÷ 文字サイズ」を倍率（単位なし）で指定し直して、比率を保つ
+     */
+    fixLineHeights(targets, sizes, lhs) {
+      const fix = [];
+      targets.forEach((el, i) => {
+        const before = parseFloat(lhs[i]);
+        if (!sizes[i] || !before || el.hasAttribute('data-ubiup-lh')) return;
+        const ratio = before / sizes[i];
+        const after = parseFloat(getComputedStyle(el).lineHeight);
+        if (after && Math.abs(after - ratio * sizes[i] * this.scale) > 0.5) fix.push([el, ratio]);
+      });
+      for (const [el, ratio] of fix) {
+        el.dataset.ubiupLh = el.style.getPropertyValue('line-height') + '|' + el.style.getPropertyPriority('line-height');
+        el.style.setProperty('line-height', String(+ratio.toFixed(3)), 'important');
+      }
     },
     enqueue(node) {
       if (node.nodeType === 3) node = node.parentElement;
@@ -1244,18 +1264,93 @@
         delete el.dataset.ubiupFs;
         delete el.dataset.ubiupFsPrev;
       });
+      document.querySelectorAll('[data-ubiup-lh]').forEach((el) => {
+        const [v, p] = (el.dataset.ubiupLh || '|').split('|');
+        if (v) el.style.setProperty('line-height', v, p || '');
+        else el.style.removeProperty('line-height');
+        delete el.dataset.ubiupLh;
+      });
     }
   };
+
+  // ---- PC 向けページの自動拡大
+  //   スマホ用の表示設定（viewport）が無いページは、PC 用の幅で組んだものを画面幅まで縮小して表示されるため、
+  //   文字がとても小さくなる。縮小の度合いと本文の文字サイズから、画面上で読みやすい大きさになる倍率を求める
+  const AUTOFIT_TARGET = 15; // 画面上の本文の目標サイズ（px）
+  const AUTOFIT_MIN = 12; // 画面上でこれ以上あれば拡大しない
+  let autoFitCache = null; // { factor, ratio, base }
+
+  function autoFitEnabled() {
+    return S.font.autoFit && site().autoFit !== false && S.font.sizeMode === 'text';
+  }
+
+  /** 本文の代表的な文字サイズ（CSS px）。文字数で重み付けした中央値 */
+  function bodyTextSize() {
+    const body = document.body;
+    if (!body) return 0;
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        const el = n.parentElement;
+        if (!el || TextScaler.SKIP.test(el.tagName) || el.closest(HOST_TAG)) return NodeFilter.FILTER_REJECT;
+        return n.nodeValue.trim().length >= 2 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+    });
+    const samples = [];
+    let total = 0;
+    for (let n = walker.nextNode(), i = 0; n && i < 600; n = walker.nextNode(), i++) {
+      const el = n.parentElement;
+      if (!el.getClientRects().length) continue; // 非表示
+      const fs = el.dataset.ubiupFs ? parseFloat(el.dataset.ubiupFs) : parseFloat(getComputedStyle(el).fontSize);
+      if (!fs) continue;
+      const w = n.nodeValue.trim().length;
+      samples.push([fs, w]);
+      total += w;
+    }
+    if (total < 40) return 0; // 本文と呼べる文字が無い
+    samples.sort((a, b) => a[0] - b[0]);
+    let acc = 0;
+    for (const [fs, w] of samples) {
+      acc += w;
+      if (acc >= total / 2) return fs;
+    }
+    return 0;
+  }
+
+  function computeAutoFit() {
+    const root = document.documentElement;
+    const sw = window.screen && screen.width;
+    const lw = root.clientWidth;
+    if (!sw || !lw) return { factor: 1, ratio: 1, base: 0 };
+    const ratio = lw / sw; // 縮小表示の度合い（PC 向けページでは 2〜3 程度）
+    if (ratio < 1.25) return { factor: 1, ratio, base: 0 };
+    const base = bodyTextSize();
+    if (!base) return { factor: 1, ratio, base };
+    const onScreen = base / ratio;
+    if (onScreen >= AUTOFIT_MIN) return { factor: 1, ratio, base };
+    const factor = Math.min(4, Math.max(1, Math.round((AUTOFIT_TARGET / onScreen) * 20) / 20));
+    return { factor, ratio, base };
+  }
+
+  function autoFitFactor() {
+    if (!autoFitEnabled()) return 1;
+    if (!autoFitCache) autoFitCache = computeAutoFit();
+    return autoFitCache.factor;
+  }
+
+  // 画面の向きが変わったら計算し直す
+  window.addEventListener('orientationchange', () => {
+    autoFitCache = null;
+    setTimeout(() => { if (ready && document.body) applyScale(); }, 400);
+  });
 
   const ZOOM_STYLE_ID = 'ubiup-zoom-style';
   function applyScale() {
     const pct = effectiveScale();
     const mode = S.font.sizeMode;
-    if (pct === 100 || mode !== 'text') TextScaler.set(1);
-    if (pct === 100 || mode !== 'zoom') removeTag(ZOOM_STYLE_ID);
-    if (pct === 100) return;
-    if (mode === 'zoom') styleTag(ZOOM_STYLE_ID).textContent = `html body { zoom: ${pct / 100} !important; }`;
-    else TextScaler.set(pct / 100);
+    if (mode === 'zoom' && pct !== 100) styleTag(ZOOM_STYLE_ID).textContent = `html body { zoom: ${pct / 100} !important; }`;
+    else removeTag(ZOOM_STYLE_ID);
+    const textScale = mode === 'zoom' ? 1 : (pct / 100) * autoFitFactor();
+    TextScaler.set(+textScale.toFixed(3));
   }
 
   function applyDark() {
@@ -1330,6 +1425,9 @@
   // テスト用フック
   // テスト用フック（E2E テストが __UBIUP_TEST を立てたときだけ公開）
   if (globalThis.__UBIUP_TEST) window.__ubiupDebug = {
+    get autoFit() { return autoFitCache; },
+    textScale: () => TextScaler.scale,
+    saveSite,
     get settings() { return S; },
     runBinding,
     hudMessage,

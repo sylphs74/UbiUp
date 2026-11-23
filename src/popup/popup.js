@@ -34,6 +34,8 @@
     $('#s-fab').disabled = !S.gesture.fab || s.gesture === false;
     $('#s-font').checked = fontActive();
     $('#s-dark').checked = !!s.dark;
+    $('#s-autofit').checked = S.font.autoFit && s.autoFit !== false;
+    $('#s-autofit').disabled = !S.font.autoFit;
     $('#s-scale').value = effectiveScale();
     $('#s-scale-out').textContent = effectiveScale() + '%';
   }
@@ -68,6 +70,7 @@
       patchSite({ font: v === S.font.enabled ? undefined : v });
     });
     $('#s-dark').addEventListener('change', (e) => patchSite({ dark: e.target.checked || undefined }));
+    $('#s-autofit').addEventListener('change', (e) => patchSite({ autoFit: e.target.checked ? undefined : false }));
     $('#s-scale').addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);
       $('#s-scale-out').textContent = v + '%';

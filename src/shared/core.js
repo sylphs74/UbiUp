@@ -189,6 +189,8 @@
       loadWebFont: true,
       sizeMode: 'text', // text = 文字だけ拡大 / zoom = ページ全体を拡大
       scale: 100, // %
+      // PC 向けのページ（スマホ用の表示設定が無く、縮小して表示されるページ）で文字を自動で読みやすい大きさにする
+      autoFit: true,
       lineHeight: 0, // 0 = 変更しない
       letterSpacing: 0, // em * 100（0 = 変更しない）
       excludeCode: true,
@@ -197,7 +199,7 @@
       // { id, name, format, size, added }
       userFonts: []
     },
-    // host → { gesture?: bool, direct?: bool, font?: bool, scale?: number, fab?: bool, dark?: bool }
+    // host → { gesture?: bool, direct?: bool, font?: bool, scale?: number, fab?: bool, dark?: bool, autoFit?: false }
     sites: {}
   };
 
