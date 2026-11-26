@@ -174,6 +174,47 @@ async function capture(browser) {
     await r.page.screenshot({ path: path.join(RAW, 'font-after.png') });
     await r.ctx.close();
   }
+  // 4b. 配色: ページに配色を適用 / 設定画面で VS Code のテーマを検索
+  {
+    const s = U.clone(U.DEFAULTS);
+    s.color.enabled = true;
+    s.color.theme = 'dark';
+    const r = await phonePage(browser, s);
+    await sleep(500);
+    await r.page.screenshot({ path: path.join(RAW, 'colors-page.png') });
+    await r.ctx.close();
+
+    const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: LOCALE });
+    const icon = fs.readFileSync(path.join(ROOT, 'icons/icon128.png'));
+    // 架空のテーマ（デモ用）
+    const demo = [
+      ['harbor', 'midnight-harbor', 'Midnight Harbor', LANG === 'en' ? 'A calm dark theme with deep blue tones' : '深い青の落ち着いたダークテーマ', 812345, 4.8, 3],
+      ['paperworks', 'washi-paper', 'Washi Paper', LANG === 'en' ? 'Soft light theme inspired by Japanese paper' : '和紙のようにやわらかいライトテーマ', 254300, 4.9, 2],
+      ['forest-ui', 'moss', 'Moss Garden', LANG === 'en' ? 'Green and earthy, easy on the eyes' : '目にやさしい緑のテーマ', 96120, 4.6, 4],
+      ['iconsmith', 'file-glyphs', 'File Glyphs', LANG === 'en' ? 'File icon theme' : 'ファイルアイコンのテーマ', 1520000, 4.5, 0]
+    ];
+    const cors = { 'Access-Control-Allow-Origin': '*' };
+    await ctx.route('https://open-vsx.org/api/-/search**', (r) => r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ offset: 0, totalSize: 2143, extensions: demo.map(([ns, n, dn, d, dc, ar]) => ({ namespace: ns, name: n, version: '1.0.0', displayName: dn, description: d, downloadCount: dc, averageRating: ar, files: { download: `https://open-vsx.org/api/${ns}/${n}/1.0.0/file/x.vsix`, icon: `https://open-vsx.org/api/${ns}/${n}/1.0.0/file/icon.png` } })) }) }));
+    await ctx.route(/open-vsx\.org\/api\/[^-].*\/file\/package\.json/, (r) => { const e = demo.find((x) => r.request().url().includes('/' + x[1] + '/')); r.fulfill({ headers: cors, contentType: 'application/json', body: JSON.stringify({ contributes: e && e[6] ? { themes: Array(e[6]).fill({}) } : { iconThemes: [{}] } }) }); });
+    await ctx.route(/open-vsx\.org\/api\/.*\/file\/icon\.png/, (r) => r.fulfill({ headers: cors, contentType: 'image/png', body: icon }));
+    const page = await ctx.newPage();
+    await page.addInitScript((l) => { window.__UBIUP_INIT = { version: 2, uiLang: l, color: { enabled: true, theme: 'dark' } }; }, LANG);
+    await page.addInitScript(MOCK);
+    await page.goto('file://' + path.join(ROOT, 'src/options/options.html'));
+    await page.waitForSelector('.binding');
+    await page.addStyleTag({ content: '.toast{display:none!important}' });
+    await page.click('.tab[data-tab="color"]');
+    await page.click('#vsx-go');
+    await page.waitForSelector('#vsx-list li');
+    await sleep(800);
+    await page.evaluate(() => {
+      const card = document.querySelector('#vsx-list').closest('.card');
+      window.scrollTo(0, card.getBoundingClientRect().top + window.scrollY - 70);
+    });
+    await sleep(300);
+    await page.screenshot({ path: path.join(RAW, 'colors-search.png') });
+    await ctx.close();
+  }
   // 5. 設定画面・ポップアップ
   {
     const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: LOCALE });
@@ -267,25 +308,27 @@ async function compose(browser) {
     s3: ['Assign gestures<br><em>your way</em>', 'Just draw to register a gesture.<br>Include "Hold", and give links<br>their own actions.'],
     s4: ['Switch to a font<br>that\'s <em>easy to read</em>', 'Change typeface, text size,<br>line height and spacing.<br>Import your own font files, too.'],
     s5: ['<em>Fine-tune</em> it<br>to fit how you browse', 'Adjust hold time, drawing delay,<br>start feedback (show / vibrate / none)<br>and per-site settings.'],
-    before: 'Before', after: 'After',
+    s6: ['Recolor any page<br><em>your way</em>', 'Set background, text and link colors.<br>Search VS Code color themes<br>and import them in one tap.'],
+    before: 'Before', after: 'After', dark: 'Dark scheme', search: 'VS Code themes',
     tile: 'Swipe to control<br>your mobile browser',
-    marquee: 'Swipe to control your mobile browser.<br>Open links in the background, no menu.'
+    marquee: 'Swipe to control your mobile browser.<br>Customize fonts and page colors, too.'
   } : {
     s1: ['指で<em>なぞるだけ</em>で<br>ブラウザを操作', 'ページを横になぞる、長押しして描く。<br>戻る・タブを閉じる・スクロールなどが<br>ボタンを探さずにできます。'],
     s2: ['リンクを<em>メニューなし</em>で<br>バックグラウンドへ', 'リンクの上で ↓ を描けば<br>バックグラウンドのタブで、↑ なら<br>新しいタブで開きます。<br>長押しメニューを待つ必要はありません。'],
     s3: ['ジェスチャーは<br><em>自由に割り当て</em>', '指で描いて登録するだけ。<br>「長押し」も組み込めて、リンクの上と<br>それ以外で別の機能にできます。'],
     s4: ['読みやすい<em>フォント</em>に<br>切り替え', '書体・文字サイズ・行間・字間を変更。<br>手持ちのフォントファイルも取り込めます。<br>サイトごとにオン・オフできます。'],
     s5: ['使い方に合わせて<br><em>細かく調整</em>', '長押しの時間や描き始めの猶予、<br>開始の通知（表示・振動・なし）、<br>サイト別の設定まで調整できます。'],
-    before: '変更前', after: '変更後',
+    s6: ['ページの<em>配色</em>も<br>思いのままに', '背景・文字・リンクなどの色を<br>好みの配色に。VS Code の色テーマも<br>検索して、そのまま取り込めます。'],
+    before: '変更前', after: '変更後', dark: 'ダーク配色', search: 'VS Code のテーマ',
     tile: '指でなぞって、<br>スマホのブラウザを操作',
-    marquee: '指でなぞって、スマホのブラウザを操作。<br>リンクもメニューなしでバックグラウンドへ。'
+    marquee: '指でなぞって、スマホのブラウザを操作。<br>フォントや配色も自由にカスタマイズ。'
   };
   const screens = [
     ['01-gesture', shot(C.s1[0], C.s1[1], [{ f: 'back.png' }, { f: 'close.png' }])],
     ['02-link', shot(C.s2[0], C.s2[1], [{ f: 'link.png' }])],
-    ['03-custom', shot(C.s3[0], C.s3[1], [{ f: 'options-list.png' }, { f: 'options-recorder.png' }])],
+    ['03-colors', shot(C.s6[0], C.s6[1], [{ f: 'colors-page.png', label: C.dark }, { f: 'colors-search.png', label: C.search }])],
     ['04-font', shot(C.s4[0], C.s4[1], [{ f: 'font-before.png', label: C.before }, { f: 'font-after.png', label: C.after }])],
-    ['05-settings', shot(C.s5[0], C.s5[1], [{ f: 'options-trigger.png' }, { f: 'popup.png' }])]
+    ['05-custom', shot(C.s3[0], C.s3[1], [{ f: 'options-list.png' }, { f: 'options-recorder.png' }])]
   ];
   for (const [name, html] of screens) {
     await page.setContent(html);
@@ -318,7 +361,7 @@ async function compose(browser) {
     .phone { width: 250px; height: 491px; border-radius: 34px; background: #15171c; padding: 9px; box-shadow: 0 24px 48px rgba(0,0,0,.3); margin-top: 150px; }
     .phone img { width: 100%; height: 100%; object-fit: cover; object-position: top; border-radius: 26px; }
   </style></head><body><div class="t"><img src="${ICON}"><h1>UbiUp</h1><p>${C.marquee}</p></div>
-  <div class="phone"><img src="${img('link.png')}"></div><div class="phone"><img src="${img('back.png')}"></div></body></html>`);
+  <div class="phone"><img src="${img('link.png')}"></div><div class="phone"><img src="${img('colors-page.png')}"></div></body></html>`);
   await page.waitForTimeout(150);
   await page.screenshot({ path: path.join(OUT, 'promo-marquee-1400x560.png') });
   await page.close();

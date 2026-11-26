@@ -6,6 +6,6 @@
     "message": "UbiUp"
   },
   "extDescription": {
-    "message": "Finger gestures for mobile browsers: swipe or long-press to go back, switch tabs, open links in background, and change page fonts."
+    "message": "Swipe gestures for mobile browsers: go back, switch tabs, open links in background. Restyle fonts and colors with VS Code themes."
   }
 }

@@ -1,5 +1,11 @@
 {
-  "extName": { "message": "UbiUp - タッチジェスチャー & フォント変更" },
-  "extShortName": { "message": "UbiUp" },
-  "extDescription": { "message": "スマホのブラウザを指のジェスチャーで操作。なぞる・長押しで戻る、タブ操作、リンクをバックグラウンドで開くなどを実行。ページのフォントも変更できます。" }
+  "extName": {
+    "message": "UbiUp - タッチジェスチャー & フォント変更"
+  },
+  "extShortName": {
+    "message": "UbiUp"
+  },
+  "extDescription": {
+    "message": "スマホのブラウザを指のジェスチャーで操作。戻る・タブ操作・リンクをバックグラウンドで開くなどを、なぞるだけで実行。フォント・文字サイズ・配色も変えられ、VS Code の色テーマも使えます。"
+  }
 }
