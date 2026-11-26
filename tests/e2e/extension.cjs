@@ -389,6 +389,43 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       const st2 = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.color);
       const cur = st2.themes.find((x) => x.id === st2.theme);
       check('最初から入っている配色を調整するとコピーを作る', cur && cur.source === 'custom' && cur.colors.link === '#ff0000' && /セピア/.test(cur.name), cur);
+      // Open VSX でテーマを探して取り込む（応答はテスト用のもの）
+      let searchUrl = '';
+      await ctx.route('https://open-vsx.org/api/-/search**', (r) => {
+        searchUrl = r.request().url();
+        r.fulfill({ contentType: 'application/json', body: JSON.stringify({ offset: 0, totalSize: 2, extensions: [
+          { namespace: 'icons', name: 'file-icons', version: '2.0.0', displayName: 'File Icons', downloadCount: 999999, files: { download: 'https://open-vsx.org/api/icons/file-icons/2.0.0/file/icons.file-icons-2.0.0.vsix' } },
+          { namespace: 'acme', name: 'paper-theme', version: '1.0.0', displayName: 'Paper Theme', description: 'Light and dark paper', downloadCount: 123456, averageRating: 4.5,
+            files: { download: 'https://open-vsx.org/api/acme/paper-theme/1.0.0/file/acme.paper-theme-1.0.0.vsix', icon: 'https://open-vsx.org/api/acme/paper-theme/1.0.0/file/icon.png' } },
+          { namespace: 'old', name: 'gone', displayName: 'Deprecated', deprecated: true, files: { download: 'https://open-vsx.org/x.vsix' } }
+        ] }) });
+      });
+      await ctx.route('https://open-vsx.org/api/acme/**', (r) => (r.request().url().endsWith('.vsix')
+        ? r.fulfill({ contentType: 'application/octet-stream', body: fs.readFileSync(vsixPath) })
+        : r.request().url().endsWith('/package.json')
+          ? r.fulfill({ contentType: 'application/json', body: JSON.stringify({ contributes: { themes: [{}, {}] } }) })
+          : r.fulfill({ status: 404, body: '' })));
+      await ctx.route('https://open-vsx.org/api/icons/**', (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ contributes: { iconThemes: [{}] } }) }));
+      await opt.fill('#vsx-q', 'paper');
+      await opt.click('#vsx-go');
+      await opt.waitForSelector('#vsx-list li', { timeout: 5000 }).catch(() => {});
+      await opt.waitForFunction(() => document.querySelector('#vsx-list li.nothemes') && /色テーマ 2 種/.test(document.querySelector('#vsx-list').textContent), null, { timeout: 5000 }).catch(() => {});
+      const sr = await opt.evaluate(() => ({
+        items: [...document.querySelectorAll('#vsx-list li .vname')].map((x) => x.textContent),
+        meta: [...document.querySelectorAll('#vsx-list li .vmeta')].map((x) => x.textContent),
+        icons: document.querySelector('#vsx-list li.nothemes .vbtn') && document.querySelector('#vsx-list li.nothemes .vbtn').textContent,
+        status: document.querySelector('#vsx-status').textContent
+      }));
+      const q = new URL(searchUrl || 'https://x/');
+      check('Open VSX でテーマを検索（色テーマのカテゴリ・非推奨は出さない）',
+        sr.items.join() === 'File Icons,Paper Theme' && /123k.*色テーマ 2 種/.test(sr.meta[1]) && /1M/.test(sr.meta[0]) && q.searchParams.get('query') === 'paper' && q.searchParams.get('category') === 'Themes', { sr, searchUrl });
+      check('色テーマの無いもの（アイコンテーマ）は取り込めない表示', sr.icons === '色テーマなし', sr);
+      await opt.click('#vsx-list li:not(.nothemes) .vbtn');
+      await opt.waitForFunction(() => /取り込みました/.test(document.querySelector('#vsx-status').textContent), null, { timeout: 5000 }).catch(() => {});
+      const after = await opt.evaluate(() => ({ status: document.querySelector('#vsx-status').textContent, btn: document.querySelector('#vsx-list li:not(.nothemes) .vbtn').textContent }));
+      const st3 = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.color);
+      const fromVsx = st3.themes.filter((x) => x.ext === 'acme.paper-theme').map((x) => x.name);
+      check('検索結果から取り込む（取り込み済みの表示）', fromVsx.includes('Paper Light') && fromVsx.includes('Paper Dark') && after.btn === '取り込み済み', { after, fromVsx });
       fs.rmSync(tmp, { recursive: true, force: true });
     }
     // 大きな日本語フォントをページで使ったときの所要時間

@@ -647,7 +647,8 @@
       name: String(x.name || x.id).slice(0, 80),
       type,
       colors: completeColors(x.colors || {}, type),
-      source: x.source === 'vscode' ? 'vscode' : 'custom'
+      source: x.source === 'vscode' ? 'vscode' : 'custom',
+      ext: typeof x.ext === 'string' && /^[\w.-]{1,120}$/.test(x.ext) ? x.ext : undefined
     };
   }
 

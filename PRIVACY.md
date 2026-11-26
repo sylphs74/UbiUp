@@ -1,6 +1,6 @@
 # UbiUp プライバシーポリシー / Privacy Policy
 
-最終更新 / Last updated: 2026-11-15
+最終更新 / Last updated: 2026-11-26
 
 ## 日本語
 
@@ -16,15 +16,16 @@ UbiUp（以下「本拡張機能」）は、利用者の個人情報や閲覧情
 
 - ジェスチャーの割り当て、表示や操作の設定
 - サイトごとの設定（対象サイトのホスト名と、ジェスチャーやフォントのオン・オフ、文字サイズ）
-- 利用者が取り込んだフォントファイル
+- 利用者が取り込んだフォントファイルと、取り込んだ・調整した配色（色テーマ）
 - 「閉じたタブを開き直す」のための、直近に閉じたタブの URL とタイトル（最大 25 件。ブラウザを終了すると消去）
 
 ### 通信する場合
 
-本拡張機能が自ら通信するのは、次の 2 つの場合だけです。どちらも利用者の操作によるもので、閲覧情報は含みません。
+本拡張機能が自ら通信するのは、次の場合だけです。いずれも利用者の操作によるもので、閲覧情報は含みません。
 
 - Web フォントを選んだとき: Google Fonts（fonts.googleapis.com）からフォントを読み込みます。この通信には [Google のプライバシーポリシー](https://policies.google.com/privacy) が適用されます。
-- フォントを URL から取り込むとき: 利用者が入力した URL からフォントファイルを取得します。
+- フォントや色テーマを URL から取り込むとき: 利用者が入力した URL からファイルを取得します。
+- VS Code のテーマを探すとき: 設定画面の「配色」タブで検索したときに、検索した言葉を Open VSX（open-vsx.org）に送って結果を受け取り、取り込むテーマのファイルを Open VSX からダウンロードします。この通信には [Eclipse Foundation のプライバシーポリシー](https://www.eclipse.org/legal/privacy/) が適用されます。
 
 「翻訳」「検索」「指定 URL を開く」などの機能は、利用者が実行したときに、そのページをブラウザで開くだけです。
 
@@ -32,7 +33,7 @@ UbiUp（以下「本拡張機能」）は、利用者の個人情報や閲覧情
 
 | 権限 | 用途 |
 | --- | --- |
-| すべてのサイトへのアクセス | ページ上で描いたジェスチャーの認識、フォント設定の適用、「画面を画像で保存」、URL からのフォント取り込み |
+| すべてのサイトへのアクセス | ページ上で描いたジェスチャーの認識、フォントと配色の適用、「画面を画像で保存」、URL からのフォント・色テーマの取り込み、Open VSX でのテーマの検索と取り込み |
 | タブ | タブを閉じる・切り替える・固定する・バックグラウンドで開くなどの操作、ポップアップでのサイト判定 |
 | 最近閉じたタブ | 「閉じたタブを開き直す」 |
 | ブックマーク | ジェスチャーでブックマークに追加・解除（ブックマークの内容を読み取って送信することはありません） |
@@ -57,15 +58,16 @@ The following data is stored only in the browser's extension storage and is neve
 
 - Gesture assignments and display and control settings
 - Per-site settings (the site's host name, gesture and font on/off, text size)
-- Font files you import
+- Font files you import, and color themes you import or adjust
 - URLs and titles of recently closed tabs, for "Reopen closed tab" (up to 25; cleared when the browser closes)
 
 ### When the extension connects to the network
 
-The extension makes network requests only in these two cases, both started by you and neither including your browsing data:
+The extension makes network requests only in these cases, all started by you and none including your browsing data:
 
 - When you choose a web font: fonts are loaded from Google Fonts (fonts.googleapis.com), which is covered by the [Google Privacy Policy](https://policies.google.com/privacy).
-- When you import a font from a URL: the font file is downloaded from the URL you enter.
+- When you import a font or a color theme from a URL: the file is downloaded from the URL you enter.
+- When you search for VS Code themes: on the Colors tab of the settings, your search words are sent to Open VSX (open-vsx.org) to get results, and the theme you import is downloaded from Open VSX. This is covered by the [Eclipse Foundation Privacy Policy](https://www.eclipse.org/legal/privacy/).
 
 Actions such as "Translate", "Search" and "Open URL" simply open that page in your browser when you run them.
 
@@ -73,7 +75,7 @@ Actions such as "Translate", "Search" and "Open URL" simply open that page in yo
 
 | Permission | Used for |
 | --- | --- |
-| Access to all sites | Recognizing gestures drawn on pages, applying font settings, "Save screenshot", importing fonts from a URL |
+| Access to all sites | Recognizing gestures drawn on pages, applying font and color settings, "Save screenshot", importing fonts and color themes from a URL, searching and importing themes from Open VSX |
 | Tabs | Closing, switching, pinning and opening tabs (including background tabs); identifying the site in the popup |
 | Recently closed tabs | "Reopen closed tab" |
 | Bookmarks | Adding or removing a bookmark with a gesture (bookmarks are never read out or sent anywhere) |

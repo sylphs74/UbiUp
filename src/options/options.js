@@ -452,24 +452,28 @@
   }
 
   /** 取り込んだテーマを追加する。同じ名前の VS Code テーマがあれば置き換える */
-  function addVscodeTheme(name, json, typeHint) {
+  function addVscodeTheme(name, json, typeHint, ext) {
     const conv = U.vscodeThemeToColors(json, { type: typeHint });
     const same = S.color.themes.find((x) => x.source === 'vscode' && x.name === name);
     if (same) {
       same.type = conv.type;
       same.colors = conv.colors;
+      if (ext) same.ext = ext;
       return same.id;
     }
     const id = U.newThemeId();
-    S.color.themes.push({ id, name, type: conv.type, colors: conv.colors, source: 'vscode' });
+    const th = { id, name, type: conv.type, colors: conv.colors, source: 'vscode' };
+    if (ext) th.ext = ext;
+    S.color.themes.push(th);
     return id;
   }
 
-  async function importThemeBytes(bytes, fileName) {
+  /** ext: Open VSX の拡張機能 ID（namespace.name）。検索から取り込んだとき「取り込み済み」の表示に使う */
+  async function importThemeBytes(bytes, fileName, ext) {
     const V = window.UbiUpVsix;
     if (V.isZip(bytes)) {
       const list = await V.readVsixThemes(bytes, U);
-      return list.map((x) => ({ id: addVscodeTheme(x.name, x.theme, x.type), name: x.name }));
+      return list.map((x) => ({ id: addVscodeTheme(x.name, x.theme, x.type, ext), name: x.name }));
     }
     let json;
     try {
@@ -486,17 +490,178 @@
     return [{ id: addVscodeTheme(name, json, ''), name }];
   }
 
-  async function runThemeImport(task) {
-    setThemeStatus(t('取り込んでいます…'));
+  async function runThemeImport(task, status) {
+    status = status || setThemeStatus;
+    status(t('取り込んでいます…'));
     try {
       const added = await task();
       if (added.length) S.color.theme = added[0].id;
       renderThemes();
       await save(true);
-      setThemeStatus(t('取り込みました: {names}', { names: added.map((x) => x.name).join('、') }));
+      status(t('取り込みました: {names}', { names: added.map((x) => x.name).join('、') }));
+      return true;
     } catch (e) {
-      setThemeStatus(t('取り込めませんでした: {msg}', { msg: t(e.message) }), true);
+      status(t('取り込めませんでした: {msg}', { msg: t(e.message) }), true);
+      return false;
     }
+  }
+
+  // ---- Open VSX でテーマを探す
+  const VSX_SEARCH = 'https://open-vsx.org/api/-/search';
+  const VSX_PAGE = 20;
+  const vsx = { q: '', sort: 'downloadCount', offset: 0, total: 0, loading: false, searched: false };
+
+  function vsxStatus(text, error) {
+    const el = $('#vsx-status');
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('error', !!error);
+  }
+  const fmtCount = (n) => {
+    n = +n || 0;
+    if (n >= 999500) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'k';
+    return String(n);
+  };
+  const vsxId = (x) => `${x.namespace}.${x.name}`;
+  const vsxImported = (x) => S.color.themes.some((th) => th.ext === vsxId(x));
+
+  function vsxSetButton(btn, x) {
+    const done = vsxImported(x);
+    btn.textContent = done ? t('取り込み済み') : t('取り込む');
+    btn.classList.toggle('done', done);
+    btn.classList.toggle('primary', !done);
+    btn.disabled = false;
+  }
+
+  /** 補足情報を「・」区切りで並べる（各項目の途中では改行しない） */
+  function vsxMeta(el, parts, append) {
+    if (!append) el.textContent = '';
+    for (const p of parts) {
+      if (el.childNodes.length) el.appendChild(document.createTextNode(' ・ '));
+      const sp = document.createElement('span');
+      sp.textContent = p;
+      el.appendChild(sp);
+    }
+  }
+
+  function vsxItem(x) {
+    const li = document.createElement('li');
+    li.innerHTML = `<img alt="" loading="lazy"><div class="vname"><a target="_blank" rel="noopener"></a></div>
+      <div class="vmeta"></div><button class="btn small vbtn"></button><div class="vdesc"></div>`;
+    const img = $('img', li);
+    img.src = (x.files && x.files.icon) || '../../icons/icon48.png';
+    img.addEventListener('error', () => { img.src = '../../icons/icon48.png'; }, { once: true });
+    const a = $('.vname a', li);
+    a.textContent = x.displayName || x.name;
+    a.href = `https://open-vsx.org/extension/${encodeURIComponent(x.namespace)}/${encodeURIComponent(x.name)}`;
+    const meta = [x.namespace, '↓' + fmtCount(x.downloadCount)];
+    if (x.averageRating) meta.push('★' + (+x.averageRating).toFixed(1));
+    vsxMeta($('.vmeta', li), meta);
+    $('.vdesc', li).textContent = x.description || '';
+    const btn = $('.vbtn', li);
+    vsxSetButton(btn, x);
+    li.__vsx = x;
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = t('取り込み中…');
+      await runThemeImport(async () => {
+        let res;
+        try {
+          res = await fetch(x.files.download);
+        } catch (e) {
+          throw new Error(t('ダウンロードできませんでした'));
+        }
+        if (!res.ok) throw new Error(t('ダウンロードできませんでした（HTTP {status}）', { status: res.status }));
+        return importThemeBytes(new Uint8Array(await res.arrayBuffer()), x.displayName || x.name, vsxId(x));
+      }, vsxStatus);
+      vsxSetButton(btn, x);
+    });
+    return li;
+  }
+
+  async function vsxSearch(reset) {
+    if (vsx.loading) return;
+    if (reset) {
+      vsx.q = $('#vsx-q').value.trim();
+      vsx.sort = $('#vsx-sort').value;
+      vsx.offset = 0;
+      vsx.total = 0;
+      $('#vsx-list').innerHTML = '';
+    }
+    vsx.loading = true;
+    vsx.searched = true;
+    $('#vsx-more').hidden = true;
+    vsxStatus(t('検索しています…'));
+    const u = new URL(VSX_SEARCH);
+    if (vsx.q) u.searchParams.set('query', vsx.q);
+    u.searchParams.set('category', 'Themes');
+    u.searchParams.set('size', String(VSX_PAGE));
+    u.searchParams.set('offset', String(vsx.offset));
+    u.searchParams.set('sortBy', vsx.sort);
+    u.searchParams.set('sortOrder', 'desc');
+    try {
+      const res = await fetch(u.href);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const list = (data.extensions || []).filter((x) => x && !x.deprecated && x.files && x.files.download);
+      const items = list.map((x) => vsxItem(x));
+      for (const li of items) $('#vsx-list').appendChild(li);
+      vsxCheckManifests(items);
+      vsx.offset += VSX_PAGE;
+      vsx.total = +data.totalSize || 0;
+      if (!vsx.total) vsxStatus(t('見つかりませんでした'));
+      else vsxStatus(t('{n} 件', { n: vsx.total }));
+      $('#vsx-more').hidden = vsx.offset >= vsx.total;
+    } catch (e) {
+      vsxStatus(t('Open VSX に接続できませんでした（{msg}）', { msg: e.message }), true);
+    } finally {
+      vsx.loading = false;
+    }
+  }
+
+  /**
+   * 「Themes」には色テーマの無いもの（アイコンテーマなど）も含まれるので、package.json を見て
+   * 色テーマの数を表示し、無いものは取り込めない表示にする（4 件ずつ並行して確認）
+   */
+  async function vsxCheckManifests(items) {
+    const queue = items.slice();
+    const worker = async () => {
+      for (let li = queue.shift(); li; li = queue.shift()) {
+        const x = li.__vsx;
+        if (!x || !x.version) continue;
+        try {
+          const u = `https://open-vsx.org/api/${encodeURIComponent(x.namespace)}/${encodeURIComponent(x.name)}/${encodeURIComponent(x.version)}/file/package.json`;
+          const res = await fetch(u);
+          if (!res.ok) continue;
+          const pkg = await res.json();
+          const n = ((pkg.contributes && pkg.contributes.themes) || []).length;
+          const meta = $('.vmeta', li);
+          if (n) {
+            vsxMeta(meta, [t('色テーマ {n} 種', { n })], true);
+          } else {
+            li.classList.add('nothemes');
+            const btn = $('.vbtn', li);
+            btn.disabled = true;
+            btn.classList.remove('primary');
+            btn.textContent = t('色テーマなし');
+          }
+        } catch (e) { /* 確認できなくても取り込みは試せる */ }
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
+  }
+
+  function bindVsx() {
+    $('#vsx-go').addEventListener('click', () => vsxSearch(true));
+    $('#vsx-q').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        vsxSearch(true);
+      }
+    });
+    $('#vsx-sort').addEventListener('change', () => { if (vsx.searched) vsxSearch(true); });
+    $('#vsx-more').addEventListener('click', () => vsxSearch(false));
   }
 
   function bindThemes() {
@@ -895,6 +1060,7 @@
     bindBackup();
     bindUserFonts();
     bindThemes();
+    bindVsx();
     bindBookmarkFolders();
     bindTabs();
     $('#add-binding').addEventListener('click', () => openRecorder(-1));

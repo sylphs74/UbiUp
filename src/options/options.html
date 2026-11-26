@@ -274,6 +274,27 @@
       </div>
 
       <div class="card">
+        <h2>VS Code のテーマを探す</h2>
+        <p class="note">Open VSX（open-vsx.org）で公開されている VS Code の色テーマを検索して、そのまま取り込めます。空欄のまま検索すると、人気のテーマを表示します。</p>
+        <div class="url-import">
+          <input type="search" id="vsx-q" placeholder="例: dracula, night owl, tokyo" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+          <button class="btn" id="vsx-go">検索</button>
+        </div>
+        <label class="row">
+          <span>並び順</span>
+          <select id="vsx-sort">
+            <option value="downloadCount">人気順</option>
+            <option value="relevance">関連度順</option>
+            <option value="averageRating">評価順</option>
+            <option value="timestamp">新しい順</option>
+          </select>
+        </label>
+        <p class="note" id="vsx-status" hidden></p>
+        <ul class="vsx" id="vsx-list"></ul>
+        <button class="btn wide" id="vsx-more" hidden>もっと見る</button>
+      </div>
+
+      <div class="card">
         <h2>VS Code の色テーマを取り込む</h2>
         <p class="note">VS Code の色テーマのファイル（.json）か、拡張機能のパッケージ（.vsix）を選んでください。.vsix に入っている色テーマはすべて取り込みます。</p>
         <label class="btn primary wide file">ファイルを選ぶ<input type="file" id="theme-file" accept=".json,.jsonc,.vsix,application/json,application/zip,application/octet-stream" multiple></label>
