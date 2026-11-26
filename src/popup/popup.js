@@ -9,6 +9,7 @@
 
   const site = () => S.sites[host] || {};
   const fontActive = () => (site().font !== undefined ? site().font : S.font.enabled);
+  const colorActive = () => (site().color !== undefined ? site().color : S.color.enabled);
   const effectiveScale = () => site().scale || (fontActive() ? S.font.scale : 100);
 
   async function save() {
@@ -34,6 +35,23 @@
     $('#s-fab').disabled = !S.gesture.fab || s.gesture === false;
     $('#s-font').checked = fontActive();
     $('#s-dark').checked = !!s.dark;
+    $('#s-color').checked = colorActive();
+    const sel = $('#s-color-theme');
+    sel.innerHTML = '';
+    const def = U.colorThemeById(S, S.color.theme);
+    const o0 = document.createElement('option');
+    o0.value = '';
+    o0.textContent = window.UbiUpI18n.t('既定（{name}）', { name: def ? def.name : '' });
+    sel.appendChild(o0);
+    for (const th of U.colorThemes(S)) {
+      const o = document.createElement('option');
+      o.value = th.id;
+      o.textContent = th.name;
+      sel.appendChild(o);
+    }
+    sel.value = s.colorTheme || '';
+    $('#s-color-row').hidden = !colorActive();
+    $('#s-dark').disabled = colorActive();
     $('#s-autofit').checked = S.font.autoFit && s.autoFit !== false;
     $('#s-autofit').disabled = !S.font.autoFit;
     $('#s-scale').value = effectiveScale();
@@ -70,6 +88,11 @@
       patchSite({ font: v === S.font.enabled ? undefined : v });
     });
     $('#s-dark').addEventListener('change', (e) => patchSite({ dark: e.target.checked || undefined }));
+    $('#s-color').addEventListener('change', (e) => {
+      const v = e.target.checked;
+      patchSite({ color: v === S.color.enabled ? undefined : v });
+    });
+    $('#s-color-theme').addEventListener('change', (e) => patchSite({ colorTheme: e.target.value || undefined }));
     $('#s-autofit').addEventListener('change', (e) => patchSite({ autoFit: e.target.checked ? undefined : false }));
     $('#s-scale').addEventListener('input', (e) => {
       const v = parseInt(e.target.value, 10);

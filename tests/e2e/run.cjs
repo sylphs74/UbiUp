@@ -606,6 +606,79 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- 配色
+    {
+      const HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
+        body{background:#fff;color:#333} #box .t{color:green !important;background:yellow !important}
+        .card{background:#eef;border:1px solid red}
+      </style></head><body>
+        <h1 id="h">見出し<span id="hs">内側</span></h1>
+        <p id="p">本文 <a id="a" href="https://example.com/x"><span id="as">リンク</span></a> <small id="sm">補足</small></p>
+        <div id="box"><p class="t" id="imp">サイトが !important で色を指定</p></div>
+        <div class="card" id="card">カード</div>
+        <pre id="pre"><code id="code">code</code></pre>
+        <input id="in" value="入力"> <button id="btn">ボタン</button>
+        <img id="img" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">
+        <p id="inl" style="color: rgb(1, 2, 3)">インライン指定</p>
+      </body></html>`;
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.color.enabled = true;
+      s.color.theme = 'dark';
+      const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
+      await ctx.route('https://color.test/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: HTML }));
+      const page = await ctx.newPage();
+      await page.addInitScript((v) => { window.__UBIUP_INIT = v; }, s);
+      await page.addInitScript(MOCK);
+      await page.addInitScript(CORE);
+      await page.addInitScript(CONTENT);
+      await page.goto('https://color.test/');
+      await sleep(400);
+      const read = () => page.evaluate(() => {
+        const g = (id, p) => getComputedStyle(document.getElementById(id))[p || 'color'];
+        return {
+          bodyBg: getComputedStyle(document.body).backgroundColor, bodyFg: getComputedStyle(document.body).color,
+          h: g('h'), hs: g('hs'), p: g('p'), a: g('a'), as: g('as'), sm: g('sm'),
+          imp: g('imp'), impBg: g('imp', 'backgroundColor'), card: g('card', 'backgroundColor'), cardBorder: g('card', 'borderTopColor'),
+          pre: g('pre', 'backgroundColor'), code: g('code'), inBg: g('in', 'backgroundColor'), btnBg: g('btn', 'backgroundColor'), btn: g('btn'),
+          img: g('img', 'filter'), imgBg: g('img', 'backgroundColor'), inl: g('inl'),
+          scheme: getComputedStyle(document.documentElement).colorScheme
+        };
+      });
+      const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+      const D = U.COLOR_PRESETS.find((x) => x.id === 'dark').colors;
+      const c = await read();
+      check('配色: 背景と文字', c.bodyBg === rgb(D.bg) && c.bodyFg === rgb(D.fg) && c.p === rgb(D.fg) && c.scheme === 'dark', c);
+      check('配色: 見出し（中の要素も）', c.h === rgb(D.heading) && c.hs === rgb(D.heading), c);
+      check('配色: リンク（中の要素も）', c.a === rgb(D.link) && c.as === rgb(D.link), c);
+      check('配色: 補足の文字', c.sm === rgb(D.muted), c);
+      check('配色: サイトの !important より優先', c.imp === rgb(D.fg) && c.impBg === rgb(D.bg), c);
+      check('配色: 背景色付きの要素と枠線', c.card === rgb(D.bg) && c.cardBorder === rgb(D.border), c);
+      check('配色: コード', c.pre === rgb(D.codeBg) && c.code === rgb(D.codeFg), c);
+      check('配色: 入力欄とボタン', c.inBg === rgb(D.inputBg) && c.btnBg === rgb(D.buttonBg) && c.btn === rgb(D.buttonFg), c);
+      check('配色: 画像は色を変えず、少し暗くする', /brightness/.test(c.img) && c.imgBg === 'rgba(0, 0, 0, 0)', c);
+      check('配色: style 属性の色指定も上書き', c.inl === rgb(D.fg), c);
+
+      // 次の配色（ジェスチャー）
+      await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'color_next', param: '' }, {}));
+      await sleep(300);
+      const c2 = await read();
+      const B = U.COLOR_PRESETS.find((x) => x.id === 'black').colors;
+      const hud2 = await page.evaluate(() => window.__ubiupDebug.hudText());
+      check('次の配色: ダーク → ブラック', c2.bodyBg === rgb(B.bg) && /ブラック/.test(hud2), { c2: c2.bodyBg, hud2 });
+      // 簡易ダークモードとは重ねない
+      await page.evaluate(() => window.__ubiupDebug.saveSite({ dark: true }));
+      await sleep(200);
+      const filt = await page.evaluate(() => getComputedStyle(document.documentElement).filter);
+      check('配色中は簡易ダークモード（反転）を重ねない', filt === 'none', filt);
+      // 配色の切替（OFF）
+      await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'color_toggle', param: '' }, {}));
+      await sleep(300);
+      const c3 = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, imp: getComputedStyle(document.getElementById('imp')).color, filt: getComputedStyle(document.documentElement).filter, tag: !!document.getElementById('ubiup-color-style') }));
+      check('配色を OFF にするとサイトの色に戻る（簡易ダークモードが有効になる）', c3.bg === 'rgb(255, 255, 255)' && c3.imp === 'rgb(0, 128, 0)' && !c3.tag && /invert/.test(c3.filt), c3);
+      await ctx.close();
+    }
+
     // ---------------------------------------------------------------- PC 向けページの自動拡大
     {
       // jikasei.me のように viewport が無く、幅 900px で組まれたページ（スマホでは縮小表示される）

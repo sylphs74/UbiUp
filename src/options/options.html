@@ -17,6 +17,7 @@
     <button class="tab active" data-tab="gestures" role="tab">ジェスチャー</button>
     <button class="tab" data-tab="trigger" role="tab">操作方法</button>
     <button class="tab" data-tab="font" role="tab">フォント</button>
+    <button class="tab" data-tab="color" role="tab">配色</button>
     <button class="tab" data-tab="sites" role="tab">サイト別</button>
     <button class="tab" data-tab="backup" role="tab">その他</button>
   </nav>
@@ -236,6 +237,61 @@
       </div>
     </section>
 
+    <!-- 配色 -->
+    <section class="panel" id="panel-color">
+      <div class="card">
+        <label class="row switch-row">
+          <span>ページの配色を変える<small>全サイト共通の既定値。サイトごとの ON/OFF と配色は、ポップアップやジェスチャーで切り替えられます</small></span>
+          <input type="checkbox" class="switch" data-path="color.enabled">
+        </label>
+        <label class="row">
+          <span>背景画像<small>画像の上の文字が読みにくいときは「消す」</small></span>
+          <select data-path="color.bgImages">
+            <option value="keep">そのまま</option>
+            <option value="remove">消す</option>
+          </select>
+        </label>
+        <label class="row switch-row">
+          <span>暗い配色では画像を少し暗くする</span>
+          <input type="checkbox" class="switch" data-path="color.dimImages">
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>プレビュー</h2>
+        <div class="color-preview" id="color-preview">
+          <h3>見出しのサンプル</h3>
+          <p><span>本文のサンプルです。</span> <a href="#" class="lk">リンク</a> ・ <a href="#" class="lk v">訪問済みのリンク</a> ・ <small>補足の文字</small></p>
+          <pre><code>const gesture = 'UbiUp';</code></pre>
+          <p class="pv-form"><input type="text" placeholder="入力欄"> <button type="button">ボタン</button></p>
+          <p><mark>選択範囲</mark></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>配色を選ぶ</h2>
+        <ul class="themes" id="themes"></ul>
+      </div>
+
+      <div class="card">
+        <h2>VS Code の色テーマを取り込む</h2>
+        <p class="note">VS Code の色テーマのファイル（.json）か、拡張機能のパッケージ（.vsix）を選んでください。.vsix に入っている色テーマはすべて取り込みます。</p>
+        <label class="btn primary wide file">ファイルを選ぶ<input type="file" id="theme-file" accept=".json,.jsonc,.vsix,application/json,application/zip,application/octet-stream" multiple></label>
+        <div class="url-import">
+          <input type="url" id="theme-url" placeholder="https://example.com/theme.json" autocapitalize="off" spellcheck="false">
+          <button class="btn" id="theme-url-btn">URL から取り込む</button>
+        </div>
+        <p class="note" id="theme-status" hidden></p>
+        <p class="note">.vsix は Open VSX（open-vsx.org）の拡張機能のページからダウンロードできます。GitHub で公開されているテーマは、themes フォルダーの .json（Raw の URL）でも取り込めます。</p>
+      </div>
+
+      <div class="card">
+        <h2>色の調整</h2>
+        <p class="note" id="color-edit-note">選択中の配色の色を変更できます。最初から入っている配色を変更すると、コピーを作ってから変更します。</p>
+        <div class="color-grid" id="color-edit"></div>
+      </div>
+    </section>
+
     <!-- サイト別 -->
     <section class="panel" id="panel-sites">
       <p class="note">サイトごとの設定は、ブラウザの拡張機能メニューから UbiUp のポップアップを開いて変更できます。</p>
@@ -336,6 +392,7 @@
 
   <script src="../shared/i18n.js"></script>
   <script src="../shared/core.js"></script>
+  <script src="../shared/vsix.js"></script>
   <script src="pad.js"></script>
   <script src="options.js"></script>
 </body>

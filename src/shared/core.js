@@ -70,6 +70,8 @@
     { id: 'share', group: 'ページ', label: '共有', where: 'content' },
     { id: 'fullscreen', group: 'ページ', label: '全画面表示の切替', where: 'content' },
     { id: 'dark_toggle', group: 'ページ', label: '簡易ダークモードの切替', where: 'content' },
+    { id: 'color_toggle', group: 'ページ', label: '配色の切替（このサイト）', where: 'content' },
+    { id: 'color_next', group: 'ページ', label: '次の配色にする（このサイト）', where: 'content' },
     { id: 'translate', group: 'ページ', label: 'ページを翻訳 (Google)', where: 'content' },
     { id: 'search_selection', group: 'ページ', label: '選択文字列を検索', where: 'content', param: 'url' },
     { id: 'copy_selection', group: 'ページ', label: '選択文字列をコピー', where: 'content' },
@@ -199,7 +201,16 @@
       // { id, name, format, size, added }
       userFonts: []
     },
-    // host → { gesture?: bool, direct?: bool, font?: bool, scale?: number, fab?: bool, dark?: bool, autoFit?: false }
+    // ページの配色（VS Code の色テーマも取り込める）
+    color: {
+      enabled: false,
+      theme: 'dark', // プリセットまたは取り込んだテーマの id
+      bgImages: 'keep', // keep = 背景画像はそのまま / remove = 消す
+      dimImages: true, // 暗い配色のとき画像を少し暗くする
+      // 取り込んだ・調整したテーマ { id, name, type: 'dark'|'light', colors: {...}, source: 'vscode'|'custom' }
+      themes: []
+    },
+    // host → { gesture?, direct?, font?, scale?, fab?, dark?, autoFit?: false, color?: bool, colorTheme?: id }
     sites: {}
   };
 
@@ -253,6 +264,16 @@
       .filter((f) => f && typeof f.id === 'string' && /^[a-z0-9]+$/.test(f.id))
       .map((f) => ({ id: f.id, name: String(f.name || f.id), format: String(f.format || ''), size: +f.size || 0, added: +f.added || 0 }));
     if (isUserPreset(s.font.preset) && !s.font.userFonts.some((f) => 'user:' + f.id === s.font.preset)) s.font.preset = 'sans';
+    if (!Array.isArray(s.color.themes)) s.color.themes = [];
+    s.color.themes = s.color.themes
+      .filter((x) => x && typeof x.id === 'string' && /^[a-z0-9-]+$/.test(x.id) && !COLOR_PRESETS.some((p) => p.id === x.id))
+      .map((x) => sanitizeTheme(x));
+    if (!colorThemeById(s, s.color.theme)) s.color.theme = 'dark';
+    if (!['keep', 'remove'].includes(s.color.bgImages)) s.color.bgImages = 'keep';
+    for (const h of Object.keys(s.sites)) {
+      const st = s.sites[h];
+      if (st && st.colorTheme && !colorThemeById(s, st.colorTheme)) delete st.colorTheme;
+    }
     s.version = VERSION;
     return s;
   }
@@ -530,6 +551,245 @@
     return '';
   }
 
+
+  // ================================================================ 配色
+  /** 配色で使う色。ページのどこに使うかは buildColorCss を参照 */
+  const COLOR_KEYS = ['bg', 'fg', 'link', 'visited', 'heading', 'muted', 'border', 'codeBg', 'codeFg', 'inputBg', 'inputFg', 'buttonBg', 'buttonFg', 'selBg', 'selFg'];
+  const COLOR_KEY_LABELS = {
+    bg: '背景', fg: '文字', link: 'リンク', visited: '訪問済みリンク', heading: '見出し', muted: '補足の文字',
+    border: '枠線', codeBg: 'コードの背景', codeFg: 'コードの文字', inputBg: '入力欄の背景', inputFg: '入力欄の文字',
+    buttonBg: 'ボタンの背景', buttonFg: 'ボタンの文字', selBg: '選択範囲の背景', selFg: '選択範囲の文字'
+  };
+  const COLOR_PRESETS = [
+    { id: 'dark', label: 'ダーク', type: 'dark', colors: {
+      bg: '#1e1e1e', fg: '#d4d4d4', link: '#4daafc', visited: '#c586c0', heading: '#f0f0f0', muted: '#9d9d9d', border: '#3c3c3c',
+      codeBg: '#2b2b2b', codeFg: '#ce9178', inputBg: '#313131', inputFg: '#cccccc', buttonBg: '#0e639c', buttonFg: '#ffffff', selBg: '#264f78', selFg: '#ffffff' } },
+    { id: 'black', label: 'ブラック（有機EL向け）', type: 'dark', colors: {
+      bg: '#000000', fg: '#e0e0e0', link: '#6cb6ff', visited: '#d2a8ff', heading: '#ffffff', muted: '#8b949e', border: '#30363d',
+      codeBg: '#161b22', codeFg: '#ffa657', inputBg: '#0d1117', inputFg: '#e0e0e0', buttonBg: '#238636', buttonFg: '#ffffff', selBg: '#1f3a5f', selFg: '#ffffff' } },
+    { id: 'light', label: 'ライト', type: 'light', colors: {
+      bg: '#ffffff', fg: '#1f1f1f', link: '#005fb8', visited: '#8250df', heading: '#000000', muted: '#616161', border: '#d4d4d4',
+      codeBg: '#f3f3f3', codeFg: '#a31515', inputBg: '#ffffff', inputFg: '#1f1f1f', buttonBg: '#005fb8', buttonFg: '#ffffff', selBg: '#add6ff', selFg: '#000000' } },
+    { id: 'sepia', label: 'セピア', type: 'light', colors: {
+      bg: '#f4ecd8', fg: '#5b4636', link: '#9c4f1c', visited: '#7a4f8a', heading: '#3e2c1c', muted: '#8a7a66', border: '#d8c9a8',
+      codeBg: '#ebe0c4', codeFg: '#6d4c2f', inputBg: '#fbf6ea', inputFg: '#5b4636', buttonBg: '#9c6b3c', buttonFg: '#ffffff', selBg: '#e3cfa0', selFg: '#3e2c1c' } },
+    { id: 'solarized-dark', label: 'Solarized ダーク', type: 'dark', colors: {
+      bg: '#002b36', fg: '#93a1a1', link: '#268bd2', visited: '#6c71c4', heading: '#eee8d5', muted: '#657b83', border: '#0e4552',
+      codeBg: '#073642', codeFg: '#2aa198', inputBg: '#073642', inputFg: '#93a1a1', buttonBg: '#268bd2', buttonFg: '#fdf6e3', selBg: '#274642', selFg: '#eee8d5' } },
+    { id: 'solarized-light', label: 'Solarized ライト', type: 'light', colors: {
+      bg: '#fdf6e3', fg: '#586e75', link: '#268bd2', visited: '#6c71c4', heading: '#073642', muted: '#93a1a1', border: '#e4ddc8',
+      codeBg: '#eee8d5', codeFg: '#2aa198', inputBg: '#fffbef', inputFg: '#586e75', buttonBg: '#268bd2', buttonFg: '#fdf6e3', selBg: '#eee8d5', selFg: '#073642' } }
+  ];
+
+  /** #rgb / #rgba / #rrggbb / #rrggbbaa を #rrggbb(aa) にそろえる。色でなければ '' */
+  function normColor(v) {
+    if (typeof v !== 'string') return '';
+    let h = v.trim().toLowerCase();
+    if (!/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/.test(h)) return '';
+    if (h.length <= 5) h = '#' + [...h.slice(1)].map((c) => c + c).join('');
+    if (h.length === 9 && h.endsWith('ff')) h = h.slice(0, 7);
+    return h;
+  }
+  const opaque = (c) => (c ? c.slice(0, 7) : '');
+  function rgbOf(c) {
+    const h = opaque(normColor(c)) || '#000000';
+    return [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  }
+  /** a と b を t（0..1, 1 で b）で混ぜる */
+  function mixColor(a, b, t) {
+    const x = rgbOf(a);
+    const y = rgbOf(b);
+    return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
+  }
+  function luminance(c) {
+    const [r, g, b] = rgbOf(c).map((v) => {
+      v /= 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrastRatio(a, b) {
+    const x = luminance(a);
+    const y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  /** bg の上で読める文字色（白か黒） */
+  const readableOn = (bg) => (contrastRatio(bg, '#ffffff') >= contrastRatio(bg, '#000000') ? '#ffffff' : '#000000');
+
+  /** 足りない色を、背景・文字・リンクから補う */
+  function completeColors(c, type) {
+    const base = (COLOR_PRESETS.find((p) => p.id === (type === 'light' ? 'light' : 'dark')) || COLOR_PRESETS[0]).colors;
+    const o = {};
+    for (const k of COLOR_KEYS) o[k] = normColor(c && c[k]);
+    o.bg = opaque(o.bg) || base.bg;
+    o.fg = opaque(o.fg) || base.fg;
+    o.link = opaque(o.link) || base.link;
+    o.visited = opaque(o.visited) || mixColor(o.link, o.fg, 0.45);
+    o.heading = opaque(o.heading) || o.fg;
+    o.muted = opaque(o.muted) || mixColor(o.fg, o.bg, 0.4);
+    o.border = o.border || mixColor(o.fg, o.bg, 0.78);
+    o.codeBg = opaque(o.codeBg) || mixColor(o.bg, o.fg, 0.07);
+    o.codeFg = opaque(o.codeFg) || o.fg;
+    o.inputBg = opaque(o.inputBg) || mixColor(o.bg, o.fg, 0.06);
+    o.inputFg = opaque(o.inputFg) || o.fg;
+    o.buttonBg = opaque(o.buttonBg) || o.link;
+    o.buttonFg = opaque(o.buttonFg) || readableOn(o.buttonBg);
+    o.selBg = o.selBg || mixColor(o.link, o.bg, 0.55);
+    o.selFg = opaque(o.selFg) || o.fg;
+    return o;
+  }
+  const themeTypeOf = (colors) => (luminance(colors.bg) < 0.3 ? 'dark' : 'light');
+
+  function sanitizeTheme(x) {
+    const type = x.type === 'light' || x.type === 'dark' ? x.type : themeTypeOf(completeColors(x.colors || {}, 'dark'));
+    return {
+      id: x.id,
+      name: String(x.name || x.id).slice(0, 80),
+      type,
+      colors: completeColors(x.colors || {}, type),
+      source: x.source === 'vscode' ? 'vscode' : 'custom'
+    };
+  }
+
+  function colorThemeById(s, id) {
+    const p = COLOR_PRESETS.find((x) => x.id === id);
+    if (p) return { id: p.id, name: tr(p.label), type: p.type, colors: p.colors, preset: true };
+    return (s.color.themes || []).find((x) => x.id === id) || null;
+  }
+  function colorThemes(s) {
+    return COLOR_PRESETS.map((p) => colorThemeById(s, p.id)).concat(s.color.themes || []);
+  }
+  const newThemeId = () => 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+  /** コメントと末尾のカンマを許す JSON（VS Code のテーマ・設定の書式）を読む */
+  function parseJsonc(text) {
+    text = String(text).replace(/^﻿/, '');
+    let out = '';
+    let i = 0;
+    const n = text.length;
+    while (i < n) {
+      const ch = text[i];
+      if (ch === '"') {
+        let j = i + 1;
+        while (j < n && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+        out += text.slice(i, j + 1);
+        i = j + 1;
+      } else if (ch === '/' && text[i + 1] === '/') {
+        while (i < n && text[i] !== '\n') i++;
+      } else if (ch === '/' && text[i + 1] === '*') {
+        const e = text.indexOf('*/', i + 2);
+        i = e < 0 ? n : e + 2;
+      } else {
+        out += ch;
+        i++;
+      }
+    }
+    // 末尾のカンマ（文字列の外）
+    out = out.replace(/("(?:[^"\\]|\\.)*")|,(\s*[}\]])/g, (m, str, close) => str || close);
+    return JSON.parse(out);
+  }
+
+  /** tokenColors から scope に合う文字色を探す（完全一致を優先し、次に前方一致） */
+  function tokenColor(tokenColors, scopes) {
+    if (!Array.isArray(tokenColors)) return '';
+    const list = [];
+    for (const tc of tokenColors) {
+      if (!tc || !tc.settings || !tc.settings.foreground) continue;
+      const sc = Array.isArray(tc.scope) ? tc.scope : typeof tc.scope === 'string' ? tc.scope.split(',') : [];
+      list.push({ sc: sc.map((x) => String(x).trim()), fg: tc.settings.foreground });
+    }
+    for (const want of scopes) {
+      const hit = list.find((x) => x.sc.includes(want)) || list.find((x) => x.sc.some((y) => y.startsWith(want + '.') || want.startsWith(y + '.')));
+      if (hit && normColor(hit.fg)) return normColor(hit.fg);
+    }
+    return '';
+  }
+
+  /**
+   * VS Code の色テーマ（colors と tokenColors）を Web ページ用の配色にする
+   *   theme: テーマの JSON（include を解決済みのもの）
+   *   hint.type: package.json の uiTheme から分かる明暗（'dark' | 'light'）
+   */
+  function vscodeThemeToColors(theme, hint) {
+    const c = (theme && theme.colors) || {};
+    const tok = (theme && (theme.tokenColors || theme.settings)) || [];
+    const pick = (...keys) => {
+      for (const k of keys) {
+        const v = normColor(c[k]);
+        if (v) return v;
+      }
+      return '';
+    };
+    let type = (hint && hint.type) || '';
+    if (!type && theme && typeof theme.type === 'string') type = /light/i.test(theme.type) ? 'light' : 'dark';
+    const raw = {
+      bg: pick('editor.background', 'sideBar.background', 'panel.background'),
+      fg: pick('editor.foreground', 'foreground') || tokenColor(tok, ['source', 'text']),
+      link: pick('textLink.foreground', 'editorLink.activeForeground') || tokenColor(tok, ['entity.name.function', 'support.function']) || pick('focusBorder', 'button.background'),
+      visited: tokenColor(tok, ['keyword', 'storage']) || pick('textLink.activeForeground'),
+      heading: tokenColor(tok, ['markup.heading', 'entity.name.section', 'entity.name.type']),
+      muted: pick('descriptionForeground', 'editorLineNumber.foreground') || tokenColor(tok, ['comment']),
+      border: pick('editorGroup.border', 'panel.border', 'widget.border', 'sideBar.border', 'contrastBorder', 'input.border'),
+      codeBg: pick('textCodeBlock.background', 'editorWidget.background', 'sideBar.background', 'editorGroupHeader.tabsBackground'),
+      codeFg: pick('textPreformat.foreground') || tokenColor(tok, ['string']),
+      inputBg: pick('input.background', 'dropdown.background'),
+      inputFg: pick('input.foreground', 'dropdown.foreground'),
+      buttonBg: pick('button.background'),
+      buttonFg: pick('button.foreground'),
+      selBg: pick('editor.selectionBackground', 'selection.background'),
+      selFg: pick('editor.selectionForeground')
+    };
+    if (!type) type = raw.bg ? themeTypeOf({ bg: raw.bg }) : 'dark';
+    const colors = completeColors(raw, type);
+    // 見出し・訪問済みリンクの色が背景に溶ける場合は使わない
+    if (contrastRatio(colors.heading, colors.bg) < 3) colors.heading = colors.fg;
+    if (contrastRatio(colors.visited, colors.bg) < 3) colors.visited = mixColor(colors.link, colors.fg, 0.45);
+    if (contrastRatio(colors.link, colors.bg) < 3) colors.link = completeColors({}, type).link;
+    if (contrastRatio(colors.buttonFg, colors.buttonBg) < 3) colors.buttonFg = readableOn(colors.buttonBg);
+    if (colors.visited === colors.link) colors.visited = mixColor(colors.link, colors.fg, 0.45);
+    if (contrastRatio(colors.muted, colors.bg) < 3) colors.muted = mixColor(colors.fg, colors.bg, 0.35);
+    if (contrastRatio(colors.codeFg, colors.codeBg) < 3) colors.codeFg = colors.fg;
+    if (contrastRatio(colors.inputFg, colors.inputBg) < 4.5) colors.inputFg = readableOn(colors.inputBg);
+    // 枠線が背景と同じ色だと見えないので、背景と文字の間の色にする
+    if (contrastRatio(opaque(colors.border), colors.bg) < 1.3) colors.border = mixColor(colors.fg, colors.bg, 0.75);
+    return { type, colors };
+  }
+
+  /**
+   * 配色の CSS。scope を指定するとその要素の中だけに効く（設定画面のプレビュー用）
+   *   opts.bgImages: 'keep' | 'remove'、opts.dimImages: 暗い配色で画像を少し暗くする
+   */
+  function buildColorCss(theme, opts) {
+    const c = completeColors(theme.colors, theme.type);
+    const o = opts || {};
+    const hi = ':not(#\\9):not(#\\9)'; // 詳細度を上げて、サイトの !important より優先させる
+    const media = 'img, video, picture, canvas, iframe, embed, object, svg, svg *, math, math *, ubiup-root';
+    const pre = o.scope ? o.scope : `html${hi} body`;
+    // 個別のルール（見出し・リンクなど）は、全体のルールより詳細度が 1 つ高くなるようにする
+    //   全体: pre + *hi:where(...)  / 個別: pre + tag hi（とその中身 :where(...)）
+    const el = (tags, withInside) => {
+      const t = `${pre} :is(${tags})${hi}`;
+      return withInside ? `${t}, ${t} :where(*:not(${media}))` : t;
+    };
+    const parts = [];
+    parts.push(`${o.scope ? o.scope : `html${hi}, html${hi} body`} { background-color: ${c.bg} !important; color: ${c.fg} !important;${o.scope ? '' : ` color-scheme: ${theme.type} !important;`} }`);
+    parts.push(`${pre} *${hi}:where(:not(${media})) { background-color: ${c.bg} !important; color: ${c.fg} !important; border-color: ${c.border} !important; text-shadow: none !important;${o.bgImages === 'remove' ? ' background-image: none !important;' : ''} }`);
+    parts.push(`${el('h1, h2, h3, h4, h5, h6', true)} { color: ${c.heading} !important; }`);
+    parts.push(`${el('small, figcaption, caption, time, cite', true)} { color: ${c.muted} !important; }`);
+    parts.push(`${el('a', true)} { color: ${c.link} !important; }`);
+    parts.push(`${pre} a:visited${hi}, ${pre} a:visited${hi} :where(*:not(${media})) { color: ${c.visited} !important; }`);
+    parts.push(`${el('pre, code, kbd, samp, tt', true)} { background-color: ${c.codeBg} !important; color: ${c.codeFg} !important; }`);
+    parts.push(`${el('input, textarea, select', false)} { background-color: ${c.inputBg} !important; color: ${c.inputFg} !important; border-color: ${c.border} !important; }`);
+    parts.push(`${el('button, input[type="button"], input[type="submit"], input[type="reset"]', false)}, ${pre} :is(button)${hi} :where(*:not(${media})) { background-color: ${c.buttonBg} !important; color: ${c.buttonFg} !important; }`);
+    parts.push(`${el('hr', false)} { border-color: ${c.border} !important; background-color: ${c.border} !important; }`);
+    parts.push(`${el('mark', true)} { background-color: ${c.selBg} !important; color: ${c.selFg} !important; }`);
+    parts.push(`${pre} ::placeholder { color: ${c.muted} !important; }`);
+    parts.push(`${o.scope ? `${o.scope} ::selection, ${o.scope}::selection` : '::selection'} { background-color: ${c.selBg} !important; color: ${c.selFg} !important; }`);
+    if (theme.type === 'dark' && o.dimImages) parts.push(`${pre} :is(img, picture, video) { filter: brightness(.88) !important; }`);
+    return parts.join('\n');
+  }
+
+
   const api = {
     VERSION,
     ARROWS,
@@ -562,7 +822,21 @@
     userFontFamily,
     newFontId,
     sniffFontFormat,
-    readFontName
+    readFontName,
+    COLOR_KEYS,
+    COLOR_KEY_LABELS,
+    COLOR_PRESETS,
+    normColor,
+    mixColor,
+    contrastRatio,
+    completeColors,
+    themeTypeOf,
+    colorThemeById,
+    colorThemes,
+    newThemeId,
+    parseJsonc,
+    vscodeThemeToColors,
+    buildColorCss
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

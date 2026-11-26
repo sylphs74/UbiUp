@@ -69,6 +69,7 @@
           : v + (o.dataset.unit || ''));
     });
     $('#font-family-row').hidden = S.font.preset !== 'custom';
+    renderColorPreview();
     $('#webfont-row').hidden = U.isUserPreset(S.font.preset);
     renderPreview();
   }
@@ -313,6 +314,232 @@
     box.classList.toggle('off', !f.enabled);
   }
 
+  // ------------------------------------------------------------ 配色
+  const curTheme = () => U.colorThemeById(S, S.color.theme) || U.colorThemeById(S, 'dark');
+  const typeLabel = (x) => (x.type === 'dark' ? t('暗い') : t('明るい'));
+  const sourceLabel = (x) => (x.preset ? t('最初から入っている配色') : x.source === 'vscode' ? t('VS Code から取り込み') : t('調整した配色'));
+
+  function renderColorPreview() {
+    const box = $('#color-preview');
+    if (!box) return;
+    const th = curTheme();
+    let st = $('#color-preview-style');
+    if (!st) {
+      st = document.createElement('style');
+      st.id = 'color-preview-style';
+      document.head.appendChild(st);
+    }
+    const c = U.completeColors(th.colors, th.type);
+    st.textContent = U.buildColorCss(th, { scope: '#color-preview', bgImages: S.color.bgImages, dimImages: S.color.dimImages })
+      + `\n#color-preview a.v:not(#\\9):not(#\\9) { color: ${c.visited} !important; }`
+      + `\n#color-preview .pv-form input:not(#\\9):not(#\\9) { border-color: ${c.border} !important; }`;
+  }
+
+  function setThemeStatus(text, error) {
+    const el = $('#theme-status');
+    el.hidden = !text;
+    el.textContent = text || '';
+    el.classList.toggle('error', !!error);
+  }
+
+  function selectTheme(id) {
+    S.color.theme = id;
+    renderThemes();
+    save(true);
+  }
+
+  function renderThemes() {
+    const ul = $('#themes');
+    if (!ul) return;
+    ul.innerHTML = '';
+    for (const th of U.colorThemes(S)) {
+      const c = U.completeColors(th.colors, th.type);
+      const li = document.createElement('li');
+      li.className = 'theme' + (th.id === S.color.theme ? ' current' : '');
+      li.dataset.id = th.id;
+      li.innerHTML = `<div class="sw">Aa<i></i></div><div class="tname"></div><div class="tmeta"></div>
+        <div class="tactions"><button class="btn small use"></button></div>`;
+      const sw = $('.sw', li);
+      sw.style.background = c.bg;
+      sw.style.color = c.fg;
+      $('i', sw).style.background = c.link;
+      const nm = $('.tname', li);
+      nm.textContent = th.name;
+      nm.dataset.cur = t('使用中');
+      $('.tmeta', li).textContent = `${typeLabel(th)}・${sourceLabel(th)}`;
+      const use = $('.use', li);
+      use.textContent = t('使う');
+      use.addEventListener('click', () => selectTheme(th.id));
+      if (!th.preset) {
+        const acts = $('.tactions', li);
+        const ren = document.createElement('button');
+        ren.className = 'btn small ghost';
+        ren.textContent = t('名前');
+        ren.addEventListener('click', () => {
+          const v = prompt(t('表示名'), th.name);
+          if (v === null || !v.trim()) return;
+          th.name = v.trim().slice(0, 80);
+          renderThemes();
+          save(true);
+        });
+        const del = document.createElement('button');
+        del.className = 'btn small ghost';
+        del.textContent = t('削除');
+        del.addEventListener('click', () => {
+          if (!confirm(t('「{name}」を削除しますか？', { name: th.name }))) return;
+          S.color.themes = S.color.themes.filter((x) => x.id !== th.id);
+          if (S.color.theme === th.id) S.color.theme = 'dark';
+          for (const h of Object.keys(S.sites)) if (S.sites[h].colorTheme === th.id) delete S.sites[h].colorTheme;
+          renderThemes();
+          save(true);
+        });
+        acts.append(ren, del);
+      }
+      ul.appendChild(li);
+    }
+    renderColorEdit();
+    renderColorPreview();
+  }
+
+  function renderColorEdit() {
+    const box = $('#color-edit');
+    if (!box) return;
+    const th = curTheme();
+    const c = U.completeColors(th.colors, th.type);
+    box.innerHTML = '';
+    for (const k of U.COLOR_KEYS) {
+      const lab = document.createElement('label');
+      lab.innerHTML = '<input type="color"><span></span>';
+      const input = $('input', lab);
+      input.value = c[k].slice(0, 7);
+      input.dataset.key = k;
+      $('span', lab).textContent = t(U.COLOR_KEY_LABELS[k]);
+      input.addEventListener('input', () => editColor(k, input.value, false));
+      input.addEventListener('change', () => editColor(k, input.value, true));
+      box.appendChild(lab);
+    }
+  }
+
+  /** 色を変える。最初から入っている配色は、コピーを作ってから変える */
+  function editColor(key, value, commit) {
+    let th = curTheme();
+    if (th.preset) {
+      const copy = {
+        id: U.newThemeId(),
+        name: t('{name}（調整）', { name: th.name }),
+        type: th.type,
+        colors: Object.assign({}, th.colors),
+        source: 'custom'
+      };
+      S.color.themes.push(copy);
+      S.color.theme = copy.id;
+      th = copy;
+      renderThemes();
+    }
+    th.colors[key] = value;
+    if (key === 'bg') th.type = U.themeTypeOf(th.colors);
+    if (commit) {
+      renderThemes();
+      save(true);
+    } else {
+      renderColorPreview();
+      const li = $(`.theme[data-id="${th.id}"] .sw`);
+      if (li) {
+        li.style.background = th.colors.bg;
+        li.style.color = th.colors.fg;
+      }
+    }
+  }
+
+  /** 取り込んだテーマを追加する。同じ名前の VS Code テーマがあれば置き換える */
+  function addVscodeTheme(name, json, typeHint) {
+    const conv = U.vscodeThemeToColors(json, { type: typeHint });
+    const same = S.color.themes.find((x) => x.source === 'vscode' && x.name === name);
+    if (same) {
+      same.type = conv.type;
+      same.colors = conv.colors;
+      return same.id;
+    }
+    const id = U.newThemeId();
+    S.color.themes.push({ id, name, type: conv.type, colors: conv.colors, source: 'vscode' });
+    return id;
+  }
+
+  async function importThemeBytes(bytes, fileName) {
+    const V = window.UbiUpVsix;
+    if (V.isZip(bytes)) {
+      const list = await V.readVsixThemes(bytes, U);
+      return list.map((x) => ({ id: addVscodeTheme(x.name, x.theme, x.type), name: x.name }));
+    }
+    let json;
+    try {
+      json = U.parseJsonc(new TextDecoder().decode(bytes));
+    } catch (e) {
+      throw new Error(t('VS Code の色テーマ（.json / .vsix）として読めませんでした'));
+    }
+    if (json && json.contributes) throw new Error(t('package.json だけでは取り込めません。.vsix かテーマの .json を選んでください'));
+    if (!json || typeof json !== 'object' || (!json.colors && !json.tokenColors)) {
+      throw new Error(t('色の指定（colors）が見つかりません。VS Code の色テーマのファイルを選んでください'));
+    }
+    const base = String(fileName || '').split(/[\\/]/).pop().replace(/[?#].*$/, '').replace(/(-color-theme)?\.jsonc?$/i, '');
+    const name = String(json.name || base || 'VS Code theme').slice(0, 80);
+    return [{ id: addVscodeTheme(name, json, ''), name }];
+  }
+
+  async function runThemeImport(task) {
+    setThemeStatus(t('取り込んでいます…'));
+    try {
+      const added = await task();
+      if (added.length) S.color.theme = added[0].id;
+      renderThemes();
+      await save(true);
+      setThemeStatus(t('取り込みました: {names}', { names: added.map((x) => x.name).join('、') }));
+    } catch (e) {
+      setThemeStatus(t('取り込めませんでした: {msg}', { msg: t(e.message) }), true);
+    }
+  }
+
+  function bindThemes() {
+    $('#theme-file').addEventListener('change', (e) => {
+      const files = [...(e.target.files || [])];
+      e.target.value = '';
+      if (!files.length) return;
+      runThemeImport(async () => {
+        const out = [];
+        for (const f of files) {
+          try {
+            out.push(...(await importThemeBytes(new Uint8Array(await f.arrayBuffer()), f.name)));
+          } catch (err) {
+            throw new Error(`${f.name}: ${t(err.message)}`);
+          }
+        }
+        return out;
+      });
+    });
+    $('#theme-url-btn').addEventListener('click', () => {
+      const url = $('#theme-url').value.trim();
+      if (!U.isSafeUrl(url) || !/^https?:/.test(url)) {
+        setThemeStatus(t('http(s) の URL を入力してください'), true);
+        return;
+      }
+      runThemeImport(async () => {
+        let res;
+        try {
+          res = await fetch(url);
+        } catch (e) {
+          throw new Error(t('ダウンロードできませんでした'));
+        }
+        if (!res.ok) throw new Error(t('ダウンロードできませんでした（HTTP {status}）', { status: res.status }));
+        const added = await importThemeBytes(new Uint8Array(await res.arrayBuffer()), url);
+        $('#theme-url').value = '';
+        return added;
+      });
+    });
+    $('#color-preview').addEventListener('click', (e) => {
+      if (e.target.closest('a')) e.preventDefault();
+    });
+  }
+
   // ------------------------------------------------------------ bindings
   function actionOptions(select, selected) {
     select.innerHTML = '';
@@ -531,6 +758,12 @@
       if (s.scale) tags.push(t('文字 {n}%', { n: s.scale }));
       if (s.dark) tags.push(t('ダーク'));
       if (s.autoFit === false) tags.push(t('自動拡大 OFF'));
+      if (s.color === true) tags.push(t('配色 ON'));
+      if (s.color === false) tags.push(t('配色 OFF'));
+      if (s.colorTheme) {
+        const th = U.colorThemeById(S, s.colorTheme);
+        if (th) tags.push(t('配色: {name}', { name: th.name }));
+      }
       li.innerHTML = '<div class="host"></div><div class="tags"></div><button class="btn small ghost"></button>';
       $('button', li).textContent = t('削除');
       $('.host', li).textContent = h;
@@ -646,6 +879,7 @@
     renderBindings();
     renderSites();
     renderUserFonts();
+    renderThemes();
     renderBookmarkFolders().catch(() => {});
     I.apply(document);
   }
@@ -660,6 +894,7 @@
     bindTestPad();
     bindBackup();
     bindUserFonts();
+    bindThemes();
     bindBookmarkFolders();
     bindTabs();
     $('#add-binding').addEventListener('click', () => openRecorder(-1));

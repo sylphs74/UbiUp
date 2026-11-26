@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
+const path = require('path');
 const U = require('../src/shared/core.js');
 
 const line = (x0, y0, x1, y1, n = 20) =>
@@ -175,4 +176,98 @@ test('v1 設定からの移行: newTab → open、リンク用の既定を追加
 
 test('URL テンプレート: リンク', () => {
   assert.strictEqual(U.expandTemplate('x?u=%l&k=%k', { link: 'https://a/b?c', linkText: 'リンク' }), 'x?u=https%3A%2F%2Fa%2Fb%3Fc&k=%E3%83%AA%E3%83%B3%E3%82%AF');
+});
+
+// ---------------------------------------------------------------- 配色
+test('JSONC（コメント・末尾カンマ）を読める', () => {
+  const j = U.parseJsonc('{\n // c\n "a": "x // not comment", /* b */ "b": [1, 2,],\n}');
+  assert.deepEqual(j, { a: 'x // not comment', b: [1, 2] });
+});
+
+test('VS Code テーマを Web の配色に変換', () => {
+  const th = {
+    type: 'dark',
+    colors: { 'editor.background': '#282A36', 'editor.foreground': '#f8f8f2', 'textLink.foreground': '#8be9fd', 'editor.selectionBackground': '#44475a80' },
+    tokenColors: [
+      { scope: ['keyword', 'storage.type'], settings: { foreground: '#ff79c6' } },
+      { scope: 'string', settings: { foreground: '#f1fa8c' } },
+      { scope: 'comment', settings: { foreground: '#6272a4' } }
+    ]
+  };
+  const { type, colors } = U.vscodeThemeToColors(th);
+  assert.equal(type, 'dark');
+  assert.equal(colors.bg, '#282a36');
+  assert.equal(colors.fg, '#f8f8f2');
+  assert.equal(colors.link, '#8be9fd');
+  assert.equal(colors.visited, '#ff79c6');
+  assert.equal(colors.codeFg, '#f1fa8c');
+  assert.equal(colors.muted, '#6272a4');
+  assert.equal(colors.selBg, '#44475a80'); // 透明度は残す
+  for (const k of U.COLOR_KEYS) assert.match(colors[k], /^#[0-9a-f]{6}([0-9a-f]{2})?$/, k);
+  assert.ok(U.contrastRatio(colors.buttonFg, colors.buttonBg) >= 3);
+});
+
+test('色の少ないテーマも足りない色を補う・明暗を推定', () => {
+  const { type, colors } = U.vscodeThemeToColors({ colors: { 'editor.background': '#fdf6e3' } });
+  assert.equal(type, 'light');
+  assert.ok(U.contrastRatio(colors.fg, colors.bg) >= 7);
+  assert.ok(U.contrastRatio(colors.link, colors.bg) >= 3);
+});
+
+test('配色の設定を正規化（存在しないテーマは既定に戻す）', () => {
+  const s = U.normalizeSettings({ color: { theme: 'nope', themes: [{ id: 'x1', name: 'Mine', colors: { bg: '#fff', fg: '#123' } }, { id: 'dark' }, { id: 'BAD ID' }] }, sites: { 'a.test': { colorTheme: 'gone' } } });
+  assert.equal(s.color.theme, 'dark');
+  assert.equal(s.color.themes.length, 1);
+  assert.equal(s.color.themes[0].type, 'light');
+  assert.equal(s.color.themes[0].colors.fg, '#112233');
+  assert.equal(s.sites['a.test'].colorTheme, undefined);
+});
+
+test('配色の CSS（見出し・リンクは全体より優先）', () => {
+  const css = U.buildColorCss(U.colorThemeById(U.normalizeSettings({}), 'dark'), { bgImages: 'remove', dimImages: true });
+  assert.match(css, /background-image: none/);
+  assert.match(css, /brightness/);
+  assert.match(css, /color-scheme: dark/);
+});
+
+test('.vsix から色テーマを取り出す（include と表示名の置き換え）', async () => {
+  const zlib = require('zlib');
+  const V = require(path.join(__dirname, '..', 'src/shared/vsix.js'));
+  // 小さな zip を作る（deflate と無圧縮を混ぜる）
+  const files = {
+    'extension/package.json': JSON.stringify({ contributes: { themes: [{ label: '%t.name%', uiTheme: 'vs-dark', path: './themes/child.json' }] } }),
+    'extension/package.nls.json': JSON.stringify({ 't.name': 'Child Theme' }),
+    'extension/themes/child.json': '{ // jsonc\n "include": "./base.json", "colors": { "editor.foreground": "#eeeeee" }, }',
+    'extension/themes/base.json': JSON.stringify({ colors: { 'editor.background': '#101010', 'editor.foreground': '#999999', 'textLink.foreground': '#55aaff' } })
+  };
+  const local = [];
+  const central = [];
+  let off = 0;
+  let i = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const raw = Buffer.from(text);
+    const deflate = i++ % 2 === 0;
+    const data = deflate ? zlib.deflateRawSync(raw) : raw;
+    const nb = Buffer.from(name);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(deflate ? 8 : 0, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(nb.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(deflate ? 8 : 0, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(off, 42);
+    local.push(h, nb, data);
+    central.push(c, nb);
+    off += 30 + nb.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 8); e.writeUInt16LE(Object.keys(files).length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  const zip = new Uint8Array(Buffer.concat([...local, cd, e]));
+  assert.ok(V.isZip(zip));
+  const list = await V.readVsixThemes(zip, U);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].name, 'Child Theme');
+  assert.equal(list[0].type, 'dark');
+  const { colors } = U.vscodeThemeToColors(list[0].theme, { type: list[0].type });
+  assert.equal(colors.bg, '#101010'); // include 元から
+  assert.equal(colors.fg, '#eeeeee'); // 子が優先
+  assert.equal(colors.link, '#55aaff');
 });

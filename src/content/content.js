@@ -27,6 +27,8 @@
   const fabVisible = () => gestureActive() && S.gesture.fab && site().fab !== false;
   const directActive = () => S.gesture.direct && site().direct !== false;
   const fontActive = () => (site().font !== undefined ? site().font : S.font.enabled);
+  const colorActive = () => (site().color !== undefined ? site().color : S.color.enabled);
+  const colorTheme = () => U.colorThemeById(S, site().colorTheme || S.color.theme) || U.colorThemeById(S, 'dark');
   const effectiveScale = () => {
     const s = site();
     if (s.scale) return s.scale;
@@ -921,6 +923,22 @@
       else document.documentElement.requestFullscreen().catch(() => hudMessage('全画面にできませんでした'));
     },
     dark_toggle: () => saveSite({ dark: site().dark ? undefined : true }),
+    color_toggle: () => {
+      const next = !colorActive();
+      saveSite({ color: next === S.color.enabled ? undefined : next });
+      hudMessage(next ? '配色: ON（{name}）' : '配色: OFF', 1100, { name: colorTheme().name });
+    },
+    color_next: () => {
+      const list = U.colorThemes(S);
+      const cur = colorActive() ? colorTheme().id : '';
+      const i = list.findIndex((x) => x.id === cur);
+      const next = list[(i + 1) % list.length];
+      saveSite({
+        colorTheme: next.id === S.color.theme ? undefined : next.id,
+        color: S.color.enabled ? undefined : true
+      });
+      hudMessage('配色: {name}', 1100, { name: next.name });
+    },
     translate: () => {
       const tl = (navigator.language || 'ja').split('-')[0];
       openUrl(`https://translate.google.com/translate?sl=auto&tl=${tl}&u=${encodeURIComponent(location.href)}`, false);
@@ -1038,6 +1056,7 @@
   // ---------------------------------------------------------------- font
   const FONT_STYLE_ID = 'ubiup-font-style';
   const DARK_STYLE_ID = 'ubiup-dark-style';
+  const COLOR_STYLE_ID = 'ubiup-color-style';
   const WEBFONT_ID = 'ubiup-webfont';
 
   function styleTag(id) {
@@ -1353,8 +1372,19 @@
     TextScaler.set(+textScale.toFixed(3));
   }
 
+  function applyColors() {
+    if (colorActive()) {
+      const css = U.buildColorCss(colorTheme(), { bgImages: S.color.bgImages, dimImages: S.color.dimImages });
+      const tag = styleTag(COLOR_STYLE_ID);
+      if (tag.textContent !== css) tag.textContent = css;
+    } else {
+      removeTag(COLOR_STYLE_ID);
+    }
+  }
+
   function applyDark() {
-    if (site().dark) {
+    // 配色を使っているときは、色を反転する簡易ダークモードは重ねない
+    if (site().dark && !colorActive()) {
       styleTag(DARK_STYLE_ID).textContent = `
         html { filter: invert(1) hue-rotate(180deg) !important; background: #fff !important; }
         img, video, picture, canvas, iframe, embed, object, svg image, [style*="background-image"] {
@@ -1367,6 +1397,7 @@
   // ---------------------------------------------------------------- lifecycle
   function applyAll() {
     applyFontFace();
+    applyColors();
     applyDark();
     if (document.body) applyScale();
     if (document.documentElement) {

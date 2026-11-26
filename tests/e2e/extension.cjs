@@ -325,6 +325,72 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       });
       await opt.reload();
     }
+
+    // 配色: VS Code の色テーマ（.json と .vsix）を取り込む
+    {
+      const os = require('os');
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ubiup-theme-'));
+      const jsonPath = path.join(tmp, 'night-owl-color-theme.json');
+      fs.writeFileSync(jsonPath, '{\n  // コメント付き\n  "name": "Test Night",\n  "type": "dark",\n  "colors": { "editor.background": "#011627", "editor.foreground": "#d6deeb", "textLink.foreground": "#82aaff", },\n  "tokenColors": [{ "scope": "keyword", "settings": { "foreground": "#c792ea" } }]\n}');
+      // 無圧縮の .vsix（テーマ 2 つ）
+      const files = {
+        'extension/package.json': JSON.stringify({ contributes: { themes: [
+          { label: 'Paper Light', uiTheme: 'vs', path: './themes/paper.json' },
+          { label: 'Paper Dark', uiTheme: 'vs-dark', path: './themes/paperdark.json' }
+        ] } }),
+        'extension/themes/paper.json': JSON.stringify({ colors: { 'editor.background': '#f7f3e8', 'editor.foreground': '#333333' } }),
+        'extension/themes/paperdark.json': JSON.stringify({ colors: { 'editor.background': '#222222', 'editor.foreground': '#dddddd' } })
+      };
+      const parts = [];
+      const cen = [];
+      let off = 0;
+      for (const [n, txt] of Object.entries(files)) {
+        const d = Buffer.from(txt);
+        const nb = Buffer.from(n);
+        const h = Buffer.alloc(30);
+        h.writeUInt32LE(0x04034b50, 0); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(nb.length, 26);
+        const c = Buffer.alloc(46);
+        c.writeUInt32LE(0x02014b50, 0); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(nb.length, 28); c.writeUInt32LE(off, 42);
+        parts.push(h, nb, d);
+        cen.push(c, nb);
+        off += 30 + nb.length + d.length;
+      }
+      const cd = Buffer.concat(cen);
+      const e = Buffer.alloc(22);
+      const cnt = Object.keys(files).length;
+      e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(cnt, 8); e.writeUInt16LE(cnt, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+      const vsixPath = path.join(tmp, 'paper.vsix');
+      fs.writeFileSync(vsixPath, Buffer.concat([...parts, cd, e]));
+
+      await opt.click('.tab[data-tab="color"]');
+      await opt.setInputFiles('#theme-file', jsonPath);
+      await opt.waitForFunction(() => /Test Night/.test(document.querySelector('#theme-status').textContent), null, { timeout: 5000 }).catch(() => {});
+      const r1 = await opt.evaluate(() => ({
+        status: document.querySelector('#theme-status').textContent,
+        current: document.querySelector('.theme.current .tname') && document.querySelector('.theme.current .tname').textContent,
+        previewBg: getComputedStyle(document.querySelector('#color-preview')).backgroundColor,
+        previewLink: getComputedStyle(document.querySelector('#color-preview a.lk')).color
+      }));
+      check('VS Code テーマ（.json）を取り込んで選択・プレビューに反映', r1.current === 'Test Night' && r1.previewBg === 'rgb(1, 22, 39)' && r1.previewLink === 'rgb(130, 170, 255)', r1);
+      await opt.setInputFiles('#theme-file', vsixPath);
+      await opt.waitForFunction(() => /Paper Dark/.test(document.querySelector('#theme-status').textContent), null, { timeout: 5000 }).catch(() => {});
+      const st = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.color);
+      const names = st.themes.map((x) => `${x.name}:${x.type}`);
+      check('VS Code の拡張機能（.vsix）から複数のテーマを取り込む', names.includes('Paper Light:light') && names.includes('Paper Dark:dark') && names.includes('Test Night:dark'), { names, status: await opt.textContent('#theme-status') });
+      // プリセットの色を変えるとコピーができる
+      await opt.click('.theme[data-id="sepia"] .use');
+      await opt.evaluate(() => {
+        const i = document.querySelector('#color-edit input[data-key="link"]');
+        i.value = '#ff0000';
+        i.dispatchEvent(new Event('input', { bubbles: true }));
+        i.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await sleep(400);
+      const st2 = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.color);
+      const cur = st2.themes.find((x) => x.id === st2.theme);
+      check('最初から入っている配色を調整するとコピーを作る', cur && cur.source === 'custom' && cur.colors.link === '#ff0000' && /セピア/.test(cur.name), cur);
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
     // 大きな日本語フォントをページで使ったときの所要時間
     if (CJK) {
       const cjk = await sw.evaluate(async () => {
