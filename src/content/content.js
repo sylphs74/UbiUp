@@ -1372,13 +1372,115 @@
     TextScaler.set(+textScale.toFixed(3));
   }
 
+  /**
+   * 配色で背景を塗る要素に印（data-ubiup-bg）を付ける
+   *   もともと背景色を持つ要素 → "1"（不透明）/ "t"（半透明）、グラデーションの背景 → "g"（単色に置き換える）
+   *   透明な要素には付けない（全面を覆う透明な層を塗りつぶして、ページが見えなくなるのを防ぐ）
+   */
+  const BgMarker = {
+    on: false,
+    mo: null,
+    pending: [],
+    recheck: new Set(),
+    timer: 0,
+    start() {
+      if (this.on) return;
+      this.on = true;
+      this.mo = new MutationObserver((list) => {
+        for (const m of list) {
+          if (m.type === 'childList') {
+            for (const n of m.addedNodes) if (n.nodeType === 1) this.pending.push(n);
+          } else if (m.target.nodeType === 1 && m.target.tagName !== 'UBIUP-ROOT') {
+            // class や style が変わった: 背景が付いた・消えた（メニューの開閉など）を調べ直す
+            this.recheck.add(m.target);
+            if (m.attributeName === 'class') {
+              let i = 0;
+              for (const c of m.target.getElementsByTagName('*')) {
+                if (++i > 300) break;
+                this.recheck.add(c);
+              }
+            }
+          }
+        }
+        this.schedule();
+      });
+      this.mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+      const begin = () => {
+        if (!this.on || !document.body) return;
+        this.pending.push(document.body);
+        this.schedule();
+      };
+      if (document.body) begin();
+      else document.addEventListener('DOMContentLoaded', begin, { once: true });
+    },
+    stop() {
+      if (!this.on) return;
+      this.on = false;
+      if (this.mo) this.mo.disconnect();
+      this.mo = null;
+      this.pending = [];
+      this.recheck.clear();
+      clearTimeout(this.timer);
+      this.timer = 0;
+      document.querySelectorAll('[data-ubiup-bg]').forEach((el) => el.removeAttribute('data-ubiup-bg'));
+      for (const el of document.getElementsByTagName('*')) delete el.__ubiupScanned;
+    },
+    schedule() {
+      if (!this.timer) this.timer = setTimeout(() => this.run(), 0);
+    },
+    mark(el, again) {
+      if (el.tagName === 'UBIUP-ROOT') return;
+      const prev = el.getAttribute('data-ubiup-bg');
+      if (prev !== null) {
+        if (!again) return;
+        el.removeAttribute('data-ubiup-bg'); // 配色を外した状態のサイト本来の背景を調べる
+      }
+      const cs = getComputedStyle(el);
+      const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
+      const parts = m ? m[1].split(/[\s,\/]+/).filter(Boolean) : [];
+      const alpha = parts.length >= 4 ? parseFloat(parts[3]) : parts.length === 3 ? 1 : 0;
+      // 半透明の背景（メニューの後ろの暗幕など）は、配色の背景色も半透明で塗る
+      if (alpha >= 0.9) el.setAttribute('data-ubiup-bg', '1');
+      else if (alpha >= 0.3) el.setAttribute('data-ubiup-bg', 't');
+      else if (cs.backgroundImage.includes('gradient(')) el.setAttribute('data-ubiup-bg', 'g');
+    },
+    /** 少しずつ調べる（大きなページでも操作を止めない） */
+    run() {
+      this.timer = 0;
+      if (!this.on) return;
+      const t0 = performance.now();
+      if (this.recheck.size) {
+        const list = [...this.recheck];
+        this.recheck.clear();
+        for (const el of list) if (el.isConnected) this.mark(el, true);
+      }
+      while (this.pending.length) {
+        const el = this.pending.shift();
+        if (el.isConnected) {
+          this.mark(el);
+          // 子孫は後ろに積む（getElementsByTagName は速いので一度に取り出す）
+          if (el.firstElementChild && !el.__ubiupScanned) {
+            el.__ubiupScanned = true;
+            for (const c of el.getElementsByTagName('*')) c.__ubiupScanned = true, this.pending.push(c);
+          }
+        }
+        if (performance.now() - t0 > 12) {
+          this.timer = setTimeout(() => this.run(), 16);
+          return;
+        }
+      }
+    }
+  };
+
   function applyColors() {
     if (colorActive()) {
       const css = U.buildColorCss(colorTheme(), { bgImages: S.color.bgImages, dimImages: S.color.dimImages });
       const tag = styleTag(COLOR_STYLE_ID);
       if (tag.textContent !== css) tag.textContent = css;
+      BgMarker.start();
     } else {
       removeTag(COLOR_STYLE_ID);
+      BgMarker.stop();
     }
   }
 

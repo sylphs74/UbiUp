@@ -611,7 +611,12 @@ function path2(...segs) {
       const HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>
         body{background:#fff;color:#333} #box .t{color:green !important;background:yellow !important}
         .card{background:#eef;border:1px solid red}
+        .cover{position:absolute;left:0;top:0;width:100%;height:5000px;pointer-events:none;z-index:9}
+        .cover.open{background:rgba(0,0,0,.5)}
+        .grad{background:linear-gradient(#fff,#eee)}
       </style></head><body>
+        <label class="cover" id="cover"></label>
+        <div class="grad" id="grad">グラデーション</div>
         <h1 id="h">見出し<span id="hs">内側</span></h1>
         <p id="p">本文 <a id="a" href="https://example.com/x"><span id="as">リンク</span></a> <small id="sm">補足</small></p>
         <div id="box"><p class="t" id="imp">サイトが !important で色を指定</p></div>
@@ -642,6 +647,7 @@ function path2(...segs) {
           imp: g('imp'), impBg: g('imp', 'backgroundColor'), card: g('card', 'backgroundColor'), cardBorder: g('card', 'borderTopColor'),
           pre: g('pre', 'backgroundColor'), code: g('code'), inBg: g('in', 'backgroundColor'), btnBg: g('btn', 'backgroundColor'), btn: g('btn'),
           img: g('img', 'filter'), imgBg: g('img', 'backgroundColor'), inl: g('inl'),
+          cover: g('cover', 'backgroundColor'), grad: g('grad', 'backgroundImage'), gradBg: g('grad', 'backgroundColor'),
           scheme: getComputedStyle(document.documentElement).colorScheme
         };
       });
@@ -658,6 +664,21 @@ function path2(...segs) {
       check('配色: 入力欄とボタン', c.inBg === rgb(D.inputBg) && c.btnBg === rgb(D.buttonBg) && c.btn === rgb(D.buttonFg), c);
       check('配色: 画像は色を変えず、少し暗くする', /brightness/.test(c.img) && c.imgBg === 'rgba(0, 0, 0, 0)', c);
       check('配色: style 属性の色指定も上書き', c.inl === rgb(D.fg), c);
+      check('配色: もともと透明な全面の層は塗らない（ページが隠れない）', c.cover === 'rgba(0, 0, 0, 0)', c);
+      check('配色: グラデーションの背景は配色の背景色にする', c.grad === 'none' && c.gradBg === rgb(D.bg), c);
+      // メニューを開くと背景が付き、閉じると透明に戻る層
+      await page.evaluate(() => document.getElementById('cover').classList.add('open'));
+      await sleep(150);
+      const opened = await page.evaluate(() => getComputedStyle(document.getElementById('cover')).backgroundColor);
+      await page.evaluate(() => document.getElementById('cover').classList.remove('open'));
+      await sleep(150);
+      const closed = await page.evaluate(() => getComputedStyle(document.getElementById('cover')).backgroundColor);
+      check('配色: 開閉で背景が付いたり消えたりする層は、閉じたら透明に戻る（半透明の暗幕は半透明のまま）', /^(rgba\(30, 30, 30, 0\.7\)|color\(srgb 0\.11\d* 0\.11\d* 0\.11\d* \/ 0\.7\))$/.test(opened) && closed === 'rgba(0, 0, 0, 0)', { opened, closed });
+      // 後から追加された要素にも配色の背景
+      await page.evaluate(() => { const d = document.createElement('div'); d.id = 'late'; d.style.background = '#fff'; d.textContent = '後から'; document.body.appendChild(d); });
+      await sleep(150);
+      const late = await page.evaluate(() => getComputedStyle(document.getElementById('late')).backgroundColor);
+      check('配色: 後から追加された背景付きの要素も塗る', late === rgb(D.bg), late);
 
       // 次の配色（ジェスチャー）
       await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'color_next', param: '' }, {}));
@@ -676,6 +697,8 @@ function path2(...segs) {
       await sleep(300);
       const c3 = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, imp: getComputedStyle(document.getElementById('imp')).color, filt: getComputedStyle(document.documentElement).filter, tag: !!document.getElementById('ubiup-color-style') }));
       check('配色を OFF にするとサイトの色に戻る（簡易ダークモードが有効になる）', c3.bg === 'rgb(255, 255, 255)' && c3.imp === 'rgb(0, 128, 0)' && !c3.tag && /invert/.test(c3.filt), c3);
+      const left = await page.evaluate(() => document.querySelectorAll('[data-ubiup-bg]').length);
+      check('配色を OFF にすると目印も消す', left === 0, left);
       await ctx.close();
     }
 
