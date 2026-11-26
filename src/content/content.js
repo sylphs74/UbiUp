@@ -1382,6 +1382,8 @@
     mo: null,
     pending: [],
     recheck: new Set(),
+    again: [], // 全体を調べ直す（CSS が後から読み込まれたとき）
+    againTimer: 0,
     timer: 0,
     start() {
       if (this.on) return;
@@ -1389,7 +1391,12 @@
       this.mo = new MutationObserver((list) => {
         for (const m of list) {
           if (m.type === 'childList') {
-            for (const n of m.addedNodes) if (n.nodeType === 1) this.pending.push(n);
+            for (const n of m.addedNodes) {
+              if (n.nodeType !== 1) continue;
+              this.pending.push(n);
+              // CSS が後から追加された: 背景の有無が変わるので全体を調べ直す
+              if (n.tagName === 'STYLE' || (n.tagName === 'LINK' && /stylesheet/i.test(n.rel)) ) this.rescanSoon();
+            }
           } else if (m.target.nodeType === 1 && m.target.tagName !== 'UBIUP-ROOT') {
             // class や style が変わった: 背景が付いた・消えた（メニューの開閉など）を調べ直す
             this.recheck.add(m.target);
@@ -1412,6 +1419,23 @@
       };
       if (document.body) begin();
       else document.addEventListener('DOMContentLoaded', begin, { once: true });
+      // 読み込み中に調べた要素は、まだサイトの CSS が当たっていないことがある。
+      // 読み込みが終わったとき・CSS ファイルを読み終えたときに全体を調べ直す
+      this.onLoad = () => this.rescanSoon();
+      this.onSheet = (e) => { if (e.target && e.target.tagName === 'LINK') this.rescanSoon(); };
+      document.addEventListener('DOMContentLoaded', this.onLoad);
+      window.addEventListener('load', this.onLoad);
+      document.addEventListener('load', this.onSheet, true);
+      if (document.readyState === 'complete') this.rescanSoon();
+    },
+    rescanSoon() {
+      if (!this.on || this.againTimer) return;
+      this.againTimer = setTimeout(() => {
+        this.againTimer = 0;
+        if (!this.on || !document.body) return;
+        this.again = [document.body, ...document.body.getElementsByTagName('*')];
+        this.schedule();
+      }, 150);
     },
     stop() {
       if (!this.on) return;
@@ -1420,6 +1444,12 @@
       this.mo = null;
       this.pending = [];
       this.recheck.clear();
+      this.again = [];
+      clearTimeout(this.againTimer);
+      this.againTimer = 0;
+      document.removeEventListener('DOMContentLoaded', this.onLoad);
+      window.removeEventListener('load', this.onLoad);
+      document.removeEventListener('load', this.onSheet, true);
       clearTimeout(this.timer);
       this.timer = 0;
       document.querySelectorAll('[data-ubiup-bg]').forEach((el) => el.removeAttribute('data-ubiup-bg'));
@@ -1428,35 +1458,41 @@
     schedule() {
       if (!this.timer) this.timer = setTimeout(() => this.run(), 0);
     },
-    mark(el, again) {
+    /** サイト本来の背景を調べて印を付け直す（調べる間は <html data-ubiup-measure> で配色の背景を外している） */
+    mark(el) {
       if (el.tagName === 'UBIUP-ROOT') return;
-      const prev = el.getAttribute('data-ubiup-bg');
-      if (prev !== null) {
-        if (!again) return;
-        el.removeAttribute('data-ubiup-bg'); // 配色を外した状態のサイト本来の背景を調べる
-      }
       const cs = getComputedStyle(el);
       const m = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor);
       const parts = m ? m[1].split(/[\s,\/]+/).filter(Boolean) : [];
       const alpha = parts.length >= 4 ? parseFloat(parts[3]) : parts.length === 3 ? 1 : 0;
       // 半透明の背景（メニューの後ろの暗幕など）は、配色の背景色も半透明で塗る
-      if (alpha >= 0.9) el.setAttribute('data-ubiup-bg', '1');
-      else if (alpha >= 0.3) el.setAttribute('data-ubiup-bg', 't');
-      else if (cs.backgroundImage.includes('gradient(')) el.setAttribute('data-ubiup-bg', 'g');
+      const v = alpha >= 0.9 ? '1' : alpha >= 0.3 ? 't' : cs.backgroundImage.includes('gradient(') ? 'g' : null;
+      if (el.getAttribute('data-ubiup-bg') !== v) {
+        if (v) el.setAttribute('data-ubiup-bg', v);
+        else el.removeAttribute('data-ubiup-bg');
+      }
     },
     /** 少しずつ調べる（大きなページでも操作を止めない） */
     run() {
       this.timer = 0;
       if (!this.on) return;
       const t0 = performance.now();
-      if (this.recheck.size) {
-        const list = [...this.recheck];
-        this.recheck.clear();
-        for (const el of list) if (el.isConnected) this.mark(el, true);
-      }
-      while (this.pending.length) {
-        const el = this.pending.shift();
-        if (el.isConnected) {
+      const root = document.documentElement;
+      root.setAttribute('data-ubiup-measure', '');
+      const over = () => performance.now() - t0 > 12;
+      try {
+        if (this.recheck.size) {
+          const list = [...this.recheck];
+          this.recheck.clear();
+          for (const el of list) if (el.isConnected) this.mark(el);
+        }
+        while (this.again.length && !over()) {
+          const el = this.again.pop();
+          if (el.isConnected) this.mark(el);
+        }
+        while (this.pending.length && !over()) {
+          const el = this.pending.shift();
+          if (!el.isConnected) continue;
           this.mark(el);
           // 子孫は後ろに積む（getElementsByTagName は速いので一度に取り出す）
           if (el.firstElementChild && !el.__ubiupScanned) {
@@ -1464,11 +1500,10 @@
             for (const c of el.getElementsByTagName('*')) c.__ubiupScanned = true, this.pending.push(c);
           }
         }
-        if (performance.now() - t0 > 12) {
-          this.timer = setTimeout(() => this.run(), 16);
-          return;
-        }
+      } finally {
+        root.removeAttribute('data-ubiup-measure');
       }
+      if (this.again.length || this.pending.length) this.timer = setTimeout(() => this.run(), 16);
     }
   };
 

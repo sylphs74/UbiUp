@@ -625,20 +625,31 @@ function path2(...segs) {
         <input id="in" value="入力"> <button id="btn">ボタン</button>
         <img id="img" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="10" height="10">
         <p id="inl" style="color: rgb(1, 2, 3)">インライン指定</p>
+        <ul class="footmenu" id="foot"><li><a href="#x" id="footA">イベント</a></li></ul>
+        <div class="later" id="later">後から追加される CSS</div>
+        <link rel="stylesheet" href="/late.css">
+        <script>setTimeout(() => { const st = document.createElement('style'); st.textContent = '.later{background:#fff}'; document.head.appendChild(st); }, 700);</script>
       </body></html>`;
       const U = require(path.join(ROOT, 'src/shared/core.js'));
       const s = U.clone(U.DEFAULTS);
       s.color.enabled = true;
       s.color.theme = 'dark';
       const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
-      await ctx.route('https://color.test/**', (r) => r.fulfill({ contentType: 'text/html; charset=utf-8', body: HTML }));
+      await ctx.route('https://color.test/**', async (r) => {
+        if (r.request().url().endsWith('/late.css')) {
+          // 読み込みの遅い CSS（ページの下の方で読み込まれる、サイト固有の CSS など）
+          await sleep(600);
+          return r.fulfill({ contentType: 'text/css', body: '.footmenu{position:fixed;bottom:0;left:0;right:0;background:#fff;margin:0}.footmenu a{background:#fff;display:block}' });
+        }
+        return r.fulfill({ contentType: 'text/html; charset=utf-8', body: HTML });
+      });
       const page = await ctx.newPage();
       await page.addInitScript((v) => { window.__UBIUP_INIT = v; }, s);
       await page.addInitScript(MOCK);
       await page.addInitScript(CORE);
       await page.addInitScript(CONTENT);
       await page.goto('https://color.test/');
-      await sleep(400);
+      await sleep(1200);
       const read = () => page.evaluate(() => {
         const g = (id, p) => getComputedStyle(document.getElementById(id))[p || 'color'];
         return {
@@ -648,6 +659,7 @@ function path2(...segs) {
           pre: g('pre', 'backgroundColor'), code: g('code'), inBg: g('in', 'backgroundColor'), btnBg: g('btn', 'backgroundColor'), btn: g('btn'),
           img: g('img', 'filter'), imgBg: g('img', 'backgroundColor'), inl: g('inl'),
           cover: g('cover', 'backgroundColor'), grad: g('grad', 'backgroundImage'), gradBg: g('grad', 'backgroundColor'),
+          foot: g('foot', 'backgroundColor'), footA: g('footA', 'backgroundColor'), later: g('later', 'backgroundColor'),
           scheme: getComputedStyle(document.documentElement).colorScheme
         };
       });
@@ -666,6 +678,7 @@ function path2(...segs) {
       check('配色: style 属性の色指定も上書き', c.inl === rgb(D.fg), c);
       check('配色: もともと透明な全面の層は塗らない（ページが隠れない）', c.cover === 'rgba(0, 0, 0, 0)', c);
       check('配色: グラデーションの背景は配色の背景色にする', c.grad === 'none' && c.gradBg === rgb(D.bg), c);
+      check('配色: 後から読み込まれた CSS で背景が付いた要素も塗る（下部の固定メニューなど）', c.foot === rgb(D.bg) && c.footA === rgb(D.bg) && c.later === rgb(D.bg), { foot: c.foot, footA: c.footA, later: c.later });
       // メニューを開くと背景が付き、閉じると透明に戻る層
       await page.evaluate(() => document.getElementById('cover').classList.add('open'));
       await sleep(150);

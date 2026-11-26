@@ -777,9 +777,11 @@
     // 文字色はすべての要素に。背景色は、もともと背景色を持つ要素（data-ubiup-bg、content script が付ける）だけに塗る。
     // 透明な要素まで塗ると、ページ全体を覆う透明な要素（メニューを閉じるための層など）が画面を隠してしまう
     parts.push(`${pre} *${hi}:where(:not(${media})) { color: ${c.fg} !important; border-color: ${c.border} !important; text-shadow: none !important;${o.bgImages === 'remove' ? ' background-image: none !important;' : ''} }`);
-    parts.push(`${pre} *${hi}:where([data-ubiup-bg]):where(:not(${media})) { background-color: ${c.bg} !important; }`);
-    parts.push(`${pre} *${hi}:where([data-ubiup-bg="t"]):where(:not(${media})) { background-color: color-mix(in srgb, ${c.bg} 70%, transparent) !important; }`);
-    parts.push(`${pre} *${hi}:where([data-ubiup-bg="g"]):where(:not(${media})) { background-image: none !important; }`);
+    // 背景を調べる間（<html data-ubiup-measure>）は配色の背景を外す。:where で詳細度は増やさない
+    const bgPre = o.scope ? o.scope : `html${hi}:where(:not([data-ubiup-measure])) body`;
+    parts.push(`${bgPre} *${hi}:where([data-ubiup-bg]):where(:not(${media})) { background-color: ${c.bg} !important; }`);
+    parts.push(`${bgPre} *${hi}:where([data-ubiup-bg="t"]):where(:not(${media})) { background-color: color-mix(in srgb, ${c.bg} 70%, transparent) !important; }`);
+    parts.push(`${bgPre} *${hi}:where([data-ubiup-bg="g"]):where(:not(${media})) { background-image: none !important; }`);
     parts.push(`${el('h1, h2, h3, h4, h5, h6', true)} { color: ${c.heading} !important; }`);
     parts.push(`${el('small, figcaption, caption, time, cite', true)} { color: ${c.muted} !important; }`);
     parts.push(`${el('a', true)} { color: ${c.link} !important; }`);
