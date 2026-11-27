@@ -83,22 +83,23 @@
     * { box-sizing: border-box; }
     canvas { position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; display: none; }
     .hud { position: fixed; transform: translateX(-50%); pointer-events: none; display: none;
-           background: rgba(20,20,24,.86); color: #fff; border-radius: 12px; padding: .45em .9em;
+           background: var(--u-hud-bg, rgba(20,20,24,.86)); color: var(--u-hud-fg, #fff); border-radius: 12px; padding: .45em .9em;
+           border: 1px solid var(--u-hud-border, transparent);
            font: 600 16px/1.35 system-ui, -apple-system, "Noto Sans JP", sans-serif; white-space: nowrap;
            box-shadow: 0 4px 18px rgba(0,0,0,.3); text-align: center; letter-spacing: 0; }
-    .hud .arrows { font-size: 1.35em; letter-spacing: .08em; display: block; }
+    .hud .arrows { font-size: 1.35em; letter-spacing: .08em; display: block; color: var(--u-accent, inherit); }
     .hud .label { font-size: .85em; opacity: .9; display: block; }
     .hud.none .label { opacity: .6; }
     .fab { position: fixed; border-radius: 50%; display: none; touch-action: none; user-select: none;
            -webkit-user-select: none; -webkit-tap-highlight-color: transparent; cursor: pointer;
-           background: #1f2430; box-shadow: 0 3px 10px rgba(0,0,0,.35); border: 2px solid rgba(255,255,255,.75);
+           background: var(--u-fab-bg, #1f2430); box-shadow: 0 3px 10px rgba(0,0,0,.35); border: 2px solid var(--u-fab-border, rgba(255,255,255,.75));
            align-items: center; justify-content: center; }
-    .fab svg { width: 58%; height: 58%; pointer-events: none; }
+    .fab svg { width: 58%; height: 58%; pointer-events: none; stroke: var(--u-fab-fg, #fff); }
     .fab.moving { outline: 3px dashed #ff6a00; outline-offset: 3px; opacity: 1 !important; }
     .pad { position: fixed; left: 0; top: 0; width: 100%; height: 100%; display: none; touch-action: none;
            background: rgba(10,12,20,.18); -webkit-tap-highlight-color: transparent; }
-    .pad .hint { position: fixed; transform: translateX(-50%); pointer-events: none; color: #fff;
-           background: rgba(20,20,24,.7); border-radius: 999px; padding: .35em 1em;
+    .pad .hint { position: fixed; transform: translateX(-50%); pointer-events: none; color: var(--u-hud-fg, #fff);
+           background: var(--u-hint-bg, rgba(20,20,24,.7)); border-radius: 999px; padding: .35em 1em;
            font: 500 14px/1.4 system-ui, "Noto Sans JP", sans-serif; white-space: nowrap; }
   `;
 
@@ -127,7 +128,39 @@
       bindPad();
     }
     localizeUI();
+    applyUiColors();
     (document.documentElement || document).appendChild(rootEl);
+  }
+
+  /** ジェスチャーの表示色。「配色に合わせる」で、そのサイトに配色を当てているときは配色の色を使う */
+  function gestureColors() {
+    if (S.gesture.uiColors === 'theme' && colorActive()) {
+      const th = colorTheme();
+      const c = U.completeColors(th.colors, th.type);
+      return {
+        trail: c.link,
+        vars: {
+          '--u-accent': c.link,
+          '--u-hud-bg': `color-mix(in srgb, ${c.bg} 94%, transparent)`,
+          '--u-hud-fg': c.fg,
+          '--u-hud-border': c.border,
+          '--u-hint-bg': `color-mix(in srgb, ${c.bg} 85%, transparent)`,
+          '--u-fab-bg': c.buttonBg,
+          '--u-fab-fg': c.buttonFg,
+          '--u-fab-border': `color-mix(in srgb, ${c.buttonFg} 70%, transparent)`
+        }
+      };
+    }
+    return { trail: S.gesture.trailColor, vars: null };
+  }
+  const UI_VARS = ['--u-accent', '--u-hud-bg', '--u-hud-fg', '--u-hud-border', '--u-hint-bg', '--u-fab-bg', '--u-fab-fg', '--u-fab-border'];
+  function applyUiColors() {
+    if (!rootEl) return;
+    const { vars } = gestureColors();
+    for (const k of UI_VARS) {
+      if (vars) rootEl.style.setProperty(k, vars[k]);
+      else rootEl.style.removeProperty(k);
+    }
   }
 
   function localizeUI() {
@@ -151,7 +184,7 @@
     ctx.setTransform(trailRatio, 0, 0, trailRatio, 0, 0);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = S.gesture.trailColor;
+    ctx.strokeStyle = gestureColors().trail;
     ctx.globalAlpha = 0.85;
     ctx.lineWidth = S.gesture.trailWidth / v.scale;
     ctx.beginPath();
@@ -1539,6 +1572,7 @@
     if (document.body) applyScale();
     if (document.documentElement) {
       if (gestureActive()) ensureUI();
+      applyUiColors();
       placeFab();
       if (!gestureActive()) {
         cancelTouch();
@@ -1595,7 +1629,15 @@
   if (globalThis.__UBIUP_TEST) window.__ubiupDebug = {
     get autoFit() { return autoFitCache; },
     textScale: () => TextScaler.scale,
+    gestureColors: () => gestureColors().trail,
+    uiStyle: () => {
+      ensureUI();
+      const h = getComputedStyle(ui.hud);
+      const f = getComputedStyle(ui.fab);
+      return { hudBg: h.backgroundColor, hudFg: h.color, arrows: getComputedStyle(ui.hudArrows).color, fabBg: f.backgroundColor, fabStroke: getComputedStyle(ui.fab.querySelector('svg')).stroke };
+    },
     saveSite,
+    saveSettings,
     get settings() { return S; },
     runBinding,
     hudMessage,

@@ -693,6 +693,14 @@ function path2(...segs) {
       const late = await page.evaluate(() => getComputedStyle(document.getElementById('late')).backgroundColor);
       check('配色: 後から追加された背景付きの要素も塗る', late === rgb(D.bg), late);
 
+      // ジェスチャーの色: 既定は自分で選んだ色、「配色に合わせる」で配色の色
+      const ui0 = await page.evaluate(() => ({ trail: window.__ubiupDebug.gestureColors(), ui: window.__ubiupDebug.uiStyle() }));
+      check('ジェスチャーの色: 既定は自分で選んだ色', ui0.trail === s.gesture.trailColor && ui0.ui.hudFg === 'rgb(255, 255, 255)' && ui0.ui.fabBg === 'rgb(31, 36, 48)', ui0);
+      await page.evaluate(() => window.__ubiupDebug.saveSettings((st) => { st.gesture.uiColors = 'theme'; }));
+      await sleep(250);
+      const ui1 = await page.evaluate(() => ({ trail: window.__ubiupDebug.gestureColors(), ui: window.__ubiupDebug.uiStyle() }));
+      check('ジェスチャーの色: 配色に合わせる（軌跡・ジェスチャー名・ボタン）',
+        ui1.trail === D.link && ui1.ui.hudFg === rgb(D.fg) && ui1.ui.arrows === rgb(D.link) && ui1.ui.fabBg === rgb(D.buttonBg) && ui1.ui.fabStroke === rgb(D.buttonFg) && /30, 30, 30|0\.11/.test(ui1.ui.hudBg), ui1);
       // 次の配色（ジェスチャー）
       await page.evaluate(() => window.__ubiupDebug.runBinding({ action: 'color_next', param: '' }, {}));
       await sleep(300);
@@ -700,6 +708,8 @@ function path2(...segs) {
       const B = U.COLOR_PRESETS.find((x) => x.id === 'black').colors;
       const hud2 = await page.evaluate(() => window.__ubiupDebug.hudText());
       check('次の配色: ダーク → ブラック', c2.bodyBg === rgb(B.bg) && /ブラック/.test(hud2), { c2: c2.bodyBg, hud2 });
+      const ui2 = await page.evaluate(() => window.__ubiupDebug.gestureColors());
+      check('ジェスチャーの色: 配色を切り替えると追従する', ui2 === B.link, ui2);
       // 簡易ダークモードとは重ねない
       await page.evaluate(() => window.__ubiupDebug.saveSite({ dark: true }));
       await sleep(200);
@@ -710,6 +720,8 @@ function path2(...segs) {
       await sleep(300);
       const c3 = await page.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, imp: getComputedStyle(document.getElementById('imp')).color, filt: getComputedStyle(document.documentElement).filter, tag: !!document.getElementById('ubiup-color-style') }));
       check('配色を OFF にするとサイトの色に戻る（簡易ダークモードが有効になる）', c3.bg === 'rgb(255, 255, 255)' && c3.imp === 'rgb(0, 128, 0)' && !c3.tag && /invert/.test(c3.filt), c3);
+      const ui3 = await page.evaluate(() => ({ trail: window.__ubiupDebug.gestureColors(), ui: window.__ubiupDebug.uiStyle() }));
+      check('ジェスチャーの色: 配色を OFF にしたサイトでは自分で選んだ色に戻る', ui3.trail === s.gesture.trailColor && ui3.ui.fabBg === 'rgb(31, 36, 48)', ui3);
       const left = await page.evaluate(() => document.querySelectorAll('[data-ubiup-bg]').length);
       check('配色を OFF にすると目印も消す', left === 0, left);
       await ctx.close();

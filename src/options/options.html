@@ -136,7 +136,14 @@
           <input type="checkbox" class="switch" data-path="gesture.showTrail">
         </label>
         <label class="row">
-          <span>軌跡の色</span>
+          <span>ジェスチャーの色<small>「配色に合わせる」にすると、配色を当てているサイトでは、軌跡・ジェスチャー名・ボタンを配色の色で表示します</small></span>
+          <select data-path="gesture.uiColors">
+            <option value="custom">自分で選ぶ</option>
+            <option value="theme">配色に合わせる</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>軌跡の色<small id="trail-color-note">配色に合わせるときも、配色を当てていないサイトではこの色を使います</small></span>
           <input type="color" data-path="gesture.trailColor">
         </label>
         <label class="row">

@@ -69,6 +69,7 @@
           : v + (o.dataset.unit || ''));
     });
     $('#font-family-row').hidden = S.font.preset !== 'custom';
+    $('#trail-color-note').hidden = S.gesture.uiColors !== 'theme';
     renderColorPreview();
     $('#webfont-row').hidden = U.isUserPreset(S.font.preset);
     renderPreview();
@@ -828,11 +829,20 @@
     else dlg.removeAttribute('open');
   }
 
+  /** 設定画面で描くときの軌跡の色（「配色に合わせる」で配色が ON なら、選んでいる配色のリンク色） */
+  function padColor() {
+    if (S.gesture.uiColors === 'theme' && S.color.enabled) {
+      const th = U.colorThemeById(S, S.color.theme);
+      if (th) return U.completeColors(th.colors, th.type).link;
+    }
+    return S.gesture.trailColor;
+  }
+
   function bindRecorder() {
     UbiUpPad.attachPad($('#rec-pad'), {
       getMinStroke: () => S.gesture.minStroke,
       getHoldMs: () => S.gesture.holdMs,
-      getColor: () => S.gesture.trailColor,
+      getColor: () => padColor(),
       onChange: (g) => {
         $('#rec-hint').textContent = U.gestureToArrows(g) || '…';
       },
@@ -900,7 +910,7 @@
     UbiUpPad.attachPad($('#test-pad'), {
       getMinStroke: () => S.gesture.minStroke,
       getHoldMs: () => S.gesture.holdMs,
-      getColor: () => S.gesture.trailColor,
+      getColor: () => padColor(),
       onChange: (g) => {
         $('#test-result').textContent = U.gestureToArrows(g) || '…';
       },

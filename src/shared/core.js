@@ -155,6 +155,8 @@
       // 表示
       showTrail: true,
       trailColor: '#ff6a00',
+      // 軌跡・ジェスチャー名・ボタンの色: custom = 自分で選んだ色 / theme = 配色を当てているサイトでは配色に合わせる
+      uiColors: 'custom',
       trailWidth: 6,
       showHud: true,
       startFeedback: 'show', // ジェスチャー開始の通知: show = リングと表示 / vibrate = 振動のみ / none = なし
@@ -270,6 +272,7 @@
       .map((x) => sanitizeTheme(x));
     if (!colorThemeById(s, s.color.theme)) s.color.theme = 'dark';
     if (!['keep', 'remove'].includes(s.color.bgImages)) s.color.bgImages = 'keep';
+    if (!['custom', 'theme'].includes(s.gesture.uiColors)) s.gesture.uiColors = 'custom';
     for (const h of Object.keys(s.sites)) {
       const st = s.sites[h];
       if (st && st.colorTheme && !colorThemeById(s, st.colorTheme)) delete st.colorTheme;
