@@ -255,3 +255,8 @@ code { background: var(--bg); padding: 1px 6px; border-radius: 6px; font-size: 1
 #vsx-status.error { color: var(--danger); }
 .vsx li.nothemes { opacity: .5; }
 .vsx .vmeta span { white-space: nowrap; }
+
+/* ストア提出用の zip を直接入れたときの警告 */
+.install-warn { margin: 8px 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5;
+  color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); }
+#install-info { white-space: pre-line; word-break: break-all; }

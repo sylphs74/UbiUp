@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 配布用 zip を dist/ に作成する
-#   bash scripts/build.sh             → ストア提出用（manifest に key なし）
+#   bash scripts/build.sh             → ストア提出用（manifest に key なし。直接インストールには使わない）
 #   bash scripts/build.sh --sideload  → 直接インストール用（manifest に公開鍵 key を入れ、
 #                                        どこから読み込んでも拡張機能 ID が CRX 版と同じになる）
 set -euo pipefail
@@ -22,7 +22,7 @@ if [[ "${1:-}" == "--sideload" ]]; then
   (cd "$TMP" && zip -qr - manifest.json _locales icons src) > "$OUT"
   rm -rf "$TMP"
 else
-  OUT="dist/ubiup-${VERSION}.zip"
+  OUT="dist/ubiup-${VERSION}-store.zip"
   rm -f "$OUT"
   zip -qr "$OUT" manifest.json _locales icons src -x '*.DS_Store'
 fi

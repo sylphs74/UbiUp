@@ -13,6 +13,7 @@
     <span class="ver" id="ver"></span>
   </header>
 
+  <p class="install-warn" id="install-warn" hidden>この UbiUp は、ストア提出用の zip（ID が固定されていないもの）から読み込まれています。読み込むたびに別の拡張機能として扱われ、設定も別々になります。直接インストールするときは、名前が「-sideload.zip」で終わる zip を使ってください。</p>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="gestures" role="tab">ジェスチャー</button>
     <button class="tab" data-tab="trigger" role="tab">操作方法</button>
@@ -337,6 +338,10 @@
             <option value="en">English</option>
           </select>
         </label>
+      </div>
+      <div class="card">
+        <h2>インストールの状態</h2>
+        <p class="note" id="install-info"></p>
       </div>
       <div class="card">
         <h2>バックアップ</h2>

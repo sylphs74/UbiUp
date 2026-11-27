@@ -278,7 +278,7 @@
       runImport(async () => {
         let res;
         try {
-          res = await fetch(url);
+          res = await fetch(url, { cache: 'no-store' }); // 大きなファイルはブラウザのキャッシュに残さない
         } catch (e) {
           throw new Error(t('ダウンロードできませんでした'));
         }
@@ -568,7 +568,7 @@
       await runThemeImport(async () => {
         let res;
         try {
-          res = await fetch(x.files.download);
+          res = await fetch(x.files.download, { cache: 'no-store' });
         } catch (e) {
           throw new Error(t('ダウンロードできませんでした'));
         }
@@ -690,7 +690,7 @@
       runThemeImport(async () => {
         let res;
         try {
-          res = await fetch(url);
+          res = await fetch(url, { cache: 'no-store' }); // 大きなファイルはブラウザのキャッシュに残さない
         } catch (e) {
           throw new Error(t('ダウンロードできませんでした'));
         }
@@ -703,6 +703,18 @@
     $('#color-preview').addEventListener('click', (e) => {
       if (e.target.closest('a')) e.preventDefault();
     });
+  }
+
+  // ------------------------------------------------------------ インストールの状態
+  async function renderInstallInfo() {
+    const info = await U.installInfo(chrome);
+    $('#install-warn').hidden = !info.keyless;
+    const how = info.type === 'normal' ? t('ストアからインストール')
+      : info.keyless ? t('zip から直接読み込み（ID 固定なし）')
+        : info.type === 'development' ? t('zip から直接読み込み（サイドロード版）')
+          : info.type || t('不明');
+    $('#install-info').textContent = t('拡張機能 ID: {id}（{how}）', { id: info.id, how })
+      + (info.id === U.SIDELOAD_ID ? '' : info.type === 'development' ? '\n' + t('サイドロード版の ID は {id} です。ID が違うと設定は引き継がれません', { id: U.SIDELOAD_ID }) : '');
   }
 
   // ------------------------------------------------------------ bindings
@@ -1060,6 +1072,7 @@
     bindBackup();
     bindUserFonts();
     bindThemes();
+    renderInstallInfo().catch(() => {});
     bindVsx();
     bindBookmarkFolders();
     bindTabs();

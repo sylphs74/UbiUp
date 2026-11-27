@@ -482,6 +482,54 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
     }
   }
 
+  // インストールの状態: リポジトリをそのまま読み込む（ID 固定の key なし）と警告、サイドロード版は ID 固定で警告なし
+  for (const variant of ['keyless', 'sideload']) {
+    const os = require('os');
+    const { execFileSync } = require('child_process');
+    const dir3 = fs.mkdtempSync(path.join(os.tmpdir(), 'ubiup-inst-'));
+    let extDir = ROOT;
+    if (variant === 'sideload') {
+      const zip = execFileSync('bash', [path.join(ROOT, 'scripts/build.sh'), '--sideload'], { cwd: ROOT }).toString().trim();
+      extDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ubiup-side-'));
+      execFileSync('unzip', ['-q', path.join(ROOT, zip), '-d', extDir]);
+    }
+    const ctx3 = await chromium.launchPersistentContext(dir3, {
+      executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+      headless: true,
+      ...devices['Pixel 7'],
+      locale: 'ja-JP',
+      args: [`--disable-extensions-except=${extDir}`, `--load-extension=${extDir}`, '--lang=ja']
+    });
+    try {
+      let sw3 = ctx3.serviceWorkers()[0];
+      if (!sw3) sw3 = await ctx3.waitForEvent('serviceworker', { timeout: 10000 });
+      const id3 = new URL(sw3.url()).host;
+      const isOptions = (pg) => pg.url().startsWith(`chrome-extension://${id3}/src/options/options.html`);
+      let p = ctx3.pages().find(isOptions);
+      if (!p) p = await ctx3.waitForEvent('page', { predicate: isOptions, timeout: 5000 }).catch(() => null);
+      if (!p) {
+        p = await ctx3.newPage();
+        await p.goto(`chrome-extension://${id3}/src/options/options.html`);
+      }
+      await p.waitForSelector('.binding');
+      await sleep(400);
+      const st = await p.evaluate(() => ({ warn: !document.getElementById('install-warn').hidden, info: document.getElementById('install-info').textContent }));
+      const pop = await ctx3.newPage();
+      await pop.goto(`chrome-extension://${id3}/src/popup/popup.html`);
+      await sleep(500);
+      const popWarn = await pop.evaluate(() => !document.getElementById('install-warn').hidden);
+      if (variant === 'keyless') {
+        check('ID 固定なしで読み込むと、設定画面とポップアップに警告を出す', st.warn && popWarn && /ID 固定なし/.test(st.info), { st, popWarn, id3 });
+      } else {
+        check('サイドロード版は ID が固定（ooidd…）で、警告を出さない', id3 === 'ooiddeookapnajocmgfjdnpbfajabcfp' && !st.warn && !popWarn && /サイドロード版/.test(st.info), { st, popWarn, id3 });
+      }
+    } finally {
+      await ctx3.close();
+      fs.rmSync(dir3, { recursive: true, force: true });
+      if (extDir !== ROOT) fs.rmSync(extDir, { recursive: true, force: true });
+    }
+  }
+
   const failed = results.filter((x) => !x.ok);
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

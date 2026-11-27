@@ -798,6 +798,24 @@
   }
 
 
+  // ================================================================ インストールの状態
+  /** サイドロード版（manifest に公開鍵 key 入り）の拡張機能 ID。どこから読み込んでも同じ ID になる */
+  const SIDELOAD_ID = 'ooiddeookapnajocmgfjdnpbfajabcfp';
+  /**
+   * どう入っているかを調べる
+   *   keyless: zip から直接読み込まれたのに ID 固定の key が無い（ストア提出用の zip を入れた）
+   *            → 読み込むたびに別の拡張機能（別の ID・別の設定）になる
+   */
+  async function installInfo(ch) {
+    let type = '';
+    try {
+      const me = ch.management && ch.management.getSelf ? await ch.management.getSelf() : null;
+      type = (me && me.installType) || '';
+    } catch (e) { /* 取れなくてもよい */ }
+    const m = ch.runtime.getManifest ? ch.runtime.getManifest() : {};
+    return { id: ch.runtime.id || '', type, keyed: !!m.key, keyless: type === 'development' && !m.key };
+  }
+
   const api = {
     VERSION,
     ARROWS,
@@ -844,7 +862,9 @@
     newThemeId,
     parseJsonc,
     vscodeThemeToColors,
-    buildColorCss
+    buildColorCss,
+    SIDELOAD_ID,
+    installInfo
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

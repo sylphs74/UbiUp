@@ -59,6 +59,7 @@
   }
 
   async function init() {
+    U.installInfo(chrome).then((info) => { $('#install-warn').hidden = !info.keyless; }).catch(() => {});
     const r = await chrome.storage.local.get(KEY);
     S = U.normalizeSettings(r[KEY]);
     window.UbiUpI18n.setLang(S.uiLang);

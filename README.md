@@ -79,16 +79,22 @@ Sleipnir のジェスチャー操作をイメージしています。表示中�
 
 ## インストール（Android 版 Vivaldi）
 
-1. [Releases](../../releases) または Actions の成果物から `ubiup-x.y.z.zip` を取得し、端末のフォルダに展開する
-2. Vivaldi のメニューで **デスクトップ表示** を ON にする（Vivaldi の拡張機能管理に必要）
-3. アドレスバーに `vivaldi://extensions` を入力して開き、右上の **デベロッパーモード** を ON
-4. **パッケージ化されていない拡張機能を読み込む** をタップし、展開したフォルダ（`manifest.json` があるフォルダ）を選ぶ
-5. 拡張機能の詳細で「サイトへのアクセス」が「すべてのサイト」になっていることを確認（Vivaldi 起動中はすべてのタブで常に有効になります）
-6. 初回は設定画面が開きます。アドレスバーの拡張機能ボタンから UbiUp を選ぶとポップアップ（サイト別設定）が開きます
+[Releases](../../releases) には 2 つの zip があります。
 
-PC 版 Vivaldi / Chrome は `vivaldi://extensions` / `chrome://extensions` から同じ手順で読み込めます。
+| ファイル | 用途 |
+| --- | --- |
+| `ubiup-x.y.z-sideload.zip` | **直接インストール用**。拡張機能 ID が固定（`ooiddeookapnajocmgfjdnpbfajabcfp`）なので、入れ直しても設定が残ります |
+| `ubiup-x.y.z-store.zip` | Chrome ウェブストアへの提出用。ID が固定されていないため、直接読み込むと読み込むたびに別の拡張機能（別の設定）になります |
 
-> Android 版 Vivaldi では、フォルダから読み込んだ拡張機能がブラウザの再起動で消えることがあります。その場合は `ubiup-<version>-sideload.zip`（`bash scripts/build.sh --sideload` で作成）を、ファイルマネージャーと Vivaldi を分割画面にして `vivaldi://extensions` へドラッグ＆ドロップしてください。この zip は拡張機能 ID が固定（`ooiddeookapnajocmgfjdnpbfajabcfp`）なので、入れ直しても設定が残ります。
+1. `ubiup-x.y.z-sideload.zip` をダウンロードする
+2. Vivaldi のメニューで **デスクトップ表示** を ON にし、`vivaldi://extensions` を開いて右上の **デベロッパーモード** を ON
+3. ファイルマネージャーと Vivaldi を分割画面にして、zip を `vivaldi://extensions` へドラッグ＆ドロップする
+4. 拡張機能の詳細で「サイトへのアクセス」が「すべてのサイト」になっていることを確認（Vivaldi 起動中はすべてのタブで常に有効になります）
+5. 初回は設定画面が開きます。アドレスバーの拡張機能ボタンから UbiUp を選ぶとポップアップ（サイト別設定）が開きます
+
+PC 版 Vivaldi / Chrome は、sideload.zip を展開したフォルダを `vivaldi://extensions` / `chrome://extensions` の「パッケージ化されていない拡張機能を読み込む」で読み込めます。
+
+> Android 版 Vivaldi では、zip から読み込んだ拡張機能のファイルが、しばらくすると消えることがあります（ブラウザは zip をアプリのキャッシュ領域に展開し、Android は空き容量が減るとキャッシュを削除するため）。そのときは同じ sideload.zip をもう一度ドラッグ＆ドロップしてください。ID が同じなので設定は残ります。確実に使い続けるには、Chrome ウェブストアからのインストールをおすすめします。
 
 ## 注意点
 
@@ -135,7 +141,7 @@ npm test                 # ユニットテスト
 npm install && npx playwright install chromium
 npm run test:e2e         # E2E（スクリーンショットは tests/e2e/out/）
 npm run test:ext         # 拡張機能として読み込んだ E2E（Chromium / Chrome for Testing が必要）
-npm run build            # dist/ubiup-<version>.zip を作成
+npm run build            # dist/ubiup-<version>-store.zip を作成（ストア提出用）
 node tests/store/shots.cjs [--lang=en]   # ストア用画像を store/（英語は store/en/）に生成
 ```
 
