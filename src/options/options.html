@@ -144,8 +144,13 @@
         </label>
         <label class="row">
           <span>軌跡の色<small id="trail-color-note">配色に合わせるときも、配色を当てていないサイトではこの色を使います</small></span>
-          <input type="color" data-path="gesture.trailColor">
+          <input type="color" data-path="gesture.trailColor" list="trail-color-list">
         </label>
+        <div class="row swatch-row">
+          <span>配色の色から選ぶ<small id="trail-swatch-theme"></small></span>
+          <div class="swatches" id="trail-swatches" role="radiogroup"></div>
+          <datalist id="trail-color-list"></datalist>
+        </div>
         <label class="row">
           <span>軌跡の太さ</span>
           <span class="range"><input type="range" min="2" max="16" step="1" data-path="gesture.trailWidth"><output data-for="gesture.trailWidth" data-unit=" px"></output></span>

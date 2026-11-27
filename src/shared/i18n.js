@@ -366,6 +366,8 @@
     'カスタムフォント': 'Custom font',
     '簡易ダークモード': 'Simple dark mode',
     '自動拡大 OFF': 'Auto-enlarge off',
+    "配色の色から選ぶ": "Pick from the color scheme",
+    "配色「{name}」の色": "Colors of \"{name}\"",
     "ジェスチャーの色": "Gesture colors",
     "「配色に合わせる」にすると、配色を当てているサイトでは、軌跡・ジェスチャー名・ボタンを配色の色で表示します": "With \"Match color scheme\", the trail, gesture name and button use the scheme's colors on sites where a color scheme is applied",
     "自分で選ぶ": "Custom",

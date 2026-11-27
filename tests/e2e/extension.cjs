@@ -426,6 +426,27 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       const st3 = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.color);
       const fromVsx = st3.themes.filter((x) => x.ext === 'acme.paper-theme').map((x) => x.name);
       check('検索結果から取り込む（取り込み済みの表示）', fromVsx.includes('Paper Light') && fromVsx.includes('Paper Dark') && after.btn === '取り込み済み', { after, fromVsx });
+      // 軌跡の色の候補: 選んでいる配色の色。押すと軌跡の色になり、配色を変えると候補も変わる
+      await opt.click('.theme[data-id="dark"] .use');
+      await sleep(300);
+      await opt.click('.tab[data-tab="trigger"]');
+      const sw1 = await opt.evaluate(() => ({
+        hexes: [...document.querySelectorAll('#trail-swatches .swatch')].map((b) => b.dataset.hex),
+        list: [...document.querySelectorAll('#trail-color-list option')].map((o) => o.value),
+        inputList: document.querySelector('input[data-path="gesture.trailColor"]').getAttribute('list')
+      }));
+      await opt.click('#trail-swatches .swatch[data-hex="#c586c0"]');
+      await sleep(300);
+      const trail = await sw.evaluate(async () => (await chrome.storage.local.get('settings')).settings.gesture.trailColor);
+      const sel = await opt.evaluate(() => ({ input: document.querySelector('input[data-path="gesture.trailColor"]').value, on: document.querySelector('#trail-swatches .swatch.on') && document.querySelector('#trail-swatches .swatch.on').dataset.hex }));
+      check('軌跡の色の候補に配色の色を出し、押すと軌跡の色になる',
+        sw1.hexes.includes('#4daafc') && sw1.hexes.includes('#c586c0') && !sw1.hexes.includes('#1e1e1e') && sw1.list.join() === sw1.hexes.join() && sw1.inputList === 'trail-color-list'
+        && trail === '#c586c0' && sel.input === '#c586c0' && sel.on === '#c586c0', { sw1, trail, sel });
+      await opt.click('.tab[data-tab="color"]');
+      await opt.click('.theme[data-id="solarized-light"] .use');
+      await sleep(300);
+      const sw2 = await opt.evaluate(() => [...document.querySelectorAll('#trail-swatches .swatch')].map((b) => b.dataset.hex));
+      check('配色を変えると軌跡の色の候補も変わる', sw2.includes('#268bd2') && !sw2.includes('#4daafc'), sw2);
       fs.rmSync(tmp, { recursive: true, force: true });
     }
     // 大きな日本語フォントをページで使ったときの所要時間

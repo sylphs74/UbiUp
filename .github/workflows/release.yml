@@ -7,7 +7,7 @@ on:
       tag:
         description: 'リリースのタグ名'
         required: true
-        default: 'v1.4.0'
+        default: 'v1.4.1'
       prerelease:
         description: 'プレリリースとして公開する'
         type: boolean

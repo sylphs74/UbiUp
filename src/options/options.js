@@ -70,6 +70,7 @@
     });
     $('#font-family-row').hidden = S.font.preset !== 'custom';
     $('#trail-color-note').hidden = S.gesture.uiColors !== 'theme';
+    renderTrailSwatches();
     renderColorPreview();
     $('#webfont-row').hidden = U.isUserPreset(S.font.preset);
     renderPreview();
@@ -400,6 +401,7 @@
     }
     renderColorEdit();
     renderColorPreview();
+    renderTrailSwatches();
   }
 
   function renderColorEdit() {
@@ -827,6 +829,59 @@
   function closeRecorder() {
     if (dlg.close) dlg.close();
     else dlg.removeAttribute('open');
+  }
+
+  /**
+   * 軌跡の色の候補: 選んでいる配色の色（背景色は軌跡が見えなくなるので除く）。
+   * ボタンで選べるほか、色の選択画面（input type=color）の候補にも出す
+   */
+  const SWATCH_KEYS = ['link', 'visited', 'heading', 'fg', 'muted', 'codeFg', 'buttonBg', 'border'];
+  function trailCandidates() {
+    const th = curTheme();
+    const c = U.completeColors(th.colors, th.type);
+    const seen = new Set();
+    const out = [];
+    for (const k of SWATCH_KEYS) {
+      const hex = c[k].slice(0, 7).toLowerCase();
+      if (seen.has(hex) || U.contrastRatio(hex, c.bg) < 2) continue; // 同じ色・背景と見分けにくい色は出さない
+      seen.add(hex);
+      out.push({ key: k, hex });
+    }
+    return { theme: th, list: out };
+  }
+
+  function renderTrailSwatches() {
+    const box = $('#trail-swatches');
+    if (!box) return;
+    const { theme, list } = trailCandidates();
+    $('#trail-swatch-theme').textContent = t('配色「{name}」の色', { name: theme.name });
+    const cur = String(S.gesture.trailColor || '').toLowerCase();
+    box.innerHTML = '';
+    box.style.setProperty('--sw-bg', U.completeColors(theme.colors, theme.type).bg);
+    for (const { key, hex } of list) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'swatch' + (hex === cur ? ' on' : '');
+      b.style.setProperty('--sw', hex);
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(hex === cur));
+      b.title = `${t(U.COLOR_KEY_LABELS[key])} ${hex}`;
+      b.setAttribute('aria-label', b.title);
+      b.dataset.hex = hex;
+      b.addEventListener('click', () => {
+        S.gesture.trailColor = hex;
+        renderFields();
+        save(true);
+      });
+      box.appendChild(b);
+    }
+    const dl = $('#trail-color-list');
+    dl.innerHTML = '';
+    for (const { hex } of list) {
+      const o = document.createElement('option');
+      o.value = hex;
+      dl.appendChild(o);
+    }
   }
 
   /** 設定画面で描くときの軌跡の色（「配色に合わせる」で配色が ON なら、選んでいる配色のリンク色） */
