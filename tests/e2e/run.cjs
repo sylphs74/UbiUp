@@ -727,6 +727,43 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- 配色: 読み込み中に元の色を見せない
+    {
+      const U = require(path.join(ROOT, 'src/shared/core.js'));
+      const s = U.clone(U.DEFAULTS);
+      s.color.enabled = true;
+      s.color.theme = 'dark';
+      const D = U.COLOR_PRESETS.find((x) => x.id === 'dark').colors;
+      const rgb = (h) => `rgb(${[1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)).join(', ')})`;
+      // <head> と本文の途中に読み込みの遅いスクリプトがあり、HTML の読み込み完了（DOMContentLoaded）が遅れるページ
+      const HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>body{background:#fff;color:#222}.box{background:#fff;padding:20px}.cover{position:fixed;inset:0;pointer-events:none}</style><script src="/head.js"></script></head><body>
+        <div class="box" id="box">先に表示される部分</div><div class="cover" id="cover"></div>
+        <script src="/slow.js"></script><p>後半</p></body></html>`;
+      const ctx = await browser.newContext({ ...devices['Pixel 7'], locale: 'ja-JP' });
+      await ctx.route('https://slow.test/**', async (r) => {
+        // <head> の遅いスクリプト: 設定を読み終えた時点ではまだ <body> が無い
+        if (r.request().url().endsWith('/head.js')) { await sleep(300); return r.fulfill({ contentType: 'text/javascript', body: '' }); }
+        if (r.request().url().endsWith('/slow.js')) { await sleep(1500); return r.fulfill({ contentType: 'text/javascript', body: '' }); }
+        return r.fulfill({ contentType: 'text/html; charset=utf-8', body: HTML });
+      });
+      const page = await ctx.newPage();
+      await page.addInitScript((v) => { window.__UBIUP_INIT = v; }, s);
+      await page.addInitScript(MOCK);
+      await page.addInitScript(CORE);
+      await page.addInitScript(CONTENT);
+      page.goto('https://slow.test/').catch(() => {});
+      await page.waitForSelector('#box', { timeout: 5000 });
+      await sleep(500);
+      const during = await page.evaluate(() => ({ state: document.readyState, body: getComputedStyle(document.body).backgroundColor, box: getComputedStyle(document.getElementById('box')).backgroundColor, color: getComputedStyle(document.getElementById('box')).color, cover: getComputedStyle(document.getElementById('cover')).backgroundColor }));
+      check('配色: HTML の読み込み中から配色を当てる（元の白い背景を見せない）', during.state === 'loading' && during.body === rgb(D.bg) && during.box === rgb(D.bg) && during.color === rgb(D.fg), during);
+      check('配色: 読み込み中でも、調べ終わった透明な層はすぐ透明に戻す（ページが隠れたままにならない）', during.cover === 'rgba(0, 0, 0, 0)', during);
+      await page.waitForFunction(() => document.readyState === 'complete', null, { timeout: 8000 });
+      await sleep(400);
+      const after = await page.evaluate(() => ({ loading: document.documentElement.hasAttribute('data-ubiup-loading'), box: getComputedStyle(document.getElementById('box')).backgroundColor, cover: getComputedStyle(document.getElementById('cover')).backgroundColor }));
+      check('配色: 読み込みが終わったら、もともと背景のある要素だけを塗る（透明な層は透明に戻す）', !after.loading && after.box === rgb(D.bg) && after.cover === 'rgba(0, 0, 0, 0)', after);
+      await ctx.close();
+    }
+
     // ---------------------------------------------------------------- PC 向けページの自動拡大
     {
       // jikasei.me のように viewport が無く、幅 900px で組まれたページ（スマホでは縮小表示される）

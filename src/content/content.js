@@ -1407,7 +1407,7 @@
 
   /**
    * 配色で背景を塗る要素に印（data-ubiup-bg）を付ける
-   *   もともと背景色を持つ要素 → "1"（不透明）/ "t"（半透明）、グラデーションの背景 → "g"（単色に置き換える）
+   *   もともと背景色を持つ要素 → "1"（不透明）/ "t"（半透明）、グラデーションの背景 → "g"（単色に置き換える）、透明 → "0"
    *   透明な要素には付けない（全面を覆う透明な層を塗りつぶして、ページが見えなくなるのを防ぐ）
    */
   const BgMarker = {
@@ -1445,11 +1445,17 @@
         this.schedule();
       });
       this.mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+      // 最初に調べ終わるまでは、すべての要素を配色の背景で塗っておく（元の背景色が一瞬見えるのを防ぐ）。
+      // 調べ終わったら、もともと背景のある要素だけを塗る状態に切り替える（同じ色なので見た目は変わらない）
+      document.documentElement.setAttribute('data-ubiup-loading', '');
+      clearTimeout(this.loadingTimer);
+      this.loadingTimer = setTimeout(() => this.endLoading(), 4000); // 念のため（調べるのに時間がかかっても長くは続けない）
       const begin = () => {
         if (!this.on || !document.body) return;
         this.pending.push(document.body);
         this.schedule();
       };
+      document.addEventListener('DOMContentLoaded', this.onReady = () => this.schedule(), { once: true });
       if (document.body) begin();
       else document.addEventListener('DOMContentLoaded', begin, { once: true });
       // 読み込み中に調べた要素は、まだサイトの CSS が当たっていないことがある。
@@ -1460,6 +1466,11 @@
       window.addEventListener('load', this.onLoad);
       document.addEventListener('load', this.onSheet, true);
       if (document.readyState === 'complete') this.rescanSoon();
+    },
+    endLoading() {
+      clearTimeout(this.loadingTimer);
+      this.loadingTimer = 0;
+      document.documentElement.removeAttribute('data-ubiup-loading');
     },
     rescanSoon() {
       if (!this.on || this.againTimer) return;
@@ -1473,6 +1484,8 @@
     stop() {
       if (!this.on) return;
       this.on = false;
+      this.endLoading();
+      if (this.onReady) document.removeEventListener('DOMContentLoaded', this.onReady);
       if (this.mo) this.mo.disconnect();
       this.mo = null;
       this.pending = [];
@@ -1499,11 +1512,9 @@
       const parts = m ? m[1].split(/[\s,\/]+/).filter(Boolean) : [];
       const alpha = parts.length >= 4 ? parseFloat(parts[3]) : parts.length === 3 ? 1 : 0;
       // 半透明の背景（メニューの後ろの暗幕など）は、配色の背景色も半透明で塗る
-      const v = alpha >= 0.9 ? '1' : alpha >= 0.3 ? 't' : cs.backgroundImage.includes('gradient(') ? 'g' : null;
-      if (el.getAttribute('data-ubiup-bg') !== v) {
-        if (v) el.setAttribute('data-ubiup-bg', v);
-        else el.removeAttribute('data-ubiup-bg');
-      }
+      // 透明な要素は "0"（調べ済みの印。読み込み中の「すべて塗る」から外す）
+      const v = alpha >= 0.9 ? '1' : alpha >= 0.3 ? 't' : cs.backgroundImage.includes('gradient(') ? 'g' : '0';
+      if (el.getAttribute('data-ubiup-bg') !== v) el.setAttribute('data-ubiup-bg', v);
     },
     /** 少しずつ調べる（大きなページでも操作を止めない） */
     run() {
@@ -1537,6 +1548,8 @@
         root.removeAttribute('data-ubiup-measure');
       }
       if (this.again.length || this.pending.length) this.timer = setTimeout(() => this.run(), 16);
+      // HTML を読み終え、最初の確認が終わった
+      else if (document.readyState !== 'loading' && root.hasAttribute('data-ubiup-loading')) this.endLoading();
     }
   };
 
@@ -1615,6 +1628,8 @@
   loadSettings().then(() => whenRoot(() => {
     ready = true;
     applyFontFace();
+    // 配色は HTML の読み込みを待たずに当てる（読み込み中に元の色が見えないように）
+    applyColors();
     applyDark();
     const start = () => {
       applyAll();

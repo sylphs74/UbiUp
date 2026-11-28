@@ -782,7 +782,10 @@
     parts.push(`${pre} *${hi}:where(:not(${media})) { color: ${c.fg} !important; border-color: ${c.border} !important; text-shadow: none !important;${o.bgImages === 'remove' ? ' background-image: none !important;' : ''} }`);
     // 背景を調べる間（<html data-ubiup-measure>）は配色の背景を外す。:where で詳細度は増やさない
     const bgPre = o.scope ? o.scope : `html${hi}:where(:not([data-ubiup-measure])) body`;
-    parts.push(`${bgPre} *${hi}:where([data-ubiup-bg]):where(:not(${media})) { background-color: ${c.bg} !important; }`);
+    parts.push(`${bgPre} *${hi}:where([data-ubiup-bg="1"], [data-ubiup-bg="g"]):where(:not(${media})) { background-color: ${c.bg} !important; }`);
+    // 背景を調べ終わるまで（<html data-ubiup-loading>）は、すべての要素を塗っておく（元の背景が一瞬見えないように）
+    //   調べ終わった要素（data-ubiup-bg が付いた要素。透明なら "0"）は、読み込み中でもその結果に従う
+    if (!o.scope) parts.push(`html${hi}:where([data-ubiup-loading]):where(:not([data-ubiup-measure])) body *${hi}:where(:not([data-ubiup-bg])):where(:not(${media})) { background-color: ${c.bg} !important; }`);
     parts.push(`${bgPre} *${hi}:where([data-ubiup-bg="t"]):where(:not(${media})) { background-color: color-mix(in srgb, ${c.bg} 70%, transparent) !important; }`);
     parts.push(`${bgPre} *${hi}:where([data-ubiup-bg="g"]):where(:not(${media})) { background-image: none !important; }`);
     parts.push(`${el('h1, h2, h3, h4, h5, h6', true)} { color: ${c.heading} !important; }`);
