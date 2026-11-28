@@ -1,0 +1,155 @@
+UbiUp v1.4.2 — Chrome ウェブストア申請用テキスト
+（ダッシュボードの各欄にそのまま貼り付けて使えます）
+アップロードするパッケージ: ubiup-1.4.2-store.zip（展開せずにそのまま）
+
+======================================================================
+1. ストアの掲載情報（Store listing）
+======================================================================
+
+■ 名前 / 概要（パッケージの manifest から自動で入ります。入力不要）
+  日本語 名前: UbiUp - タッチジェスチャー & フォント変更
+  日本語 概要: スマホのブラウザを指のジェスチャーで操作。戻る・タブ操作・リンクをバックグラウンドで開くなどを、なぞるだけで実行。フォント・文字サイズ・配色も変えられ、VS Code の色テーマも使えます。
+  英語 名前: UbiUp - Touch Gestures & Fonts
+  英語 概要: Swipe gestures for mobile browsers: go back, switch tabs, open links in background. Restyle fonts and colors with VS Code themes.
+
+■ カテゴリ: 「Chrome をカスタマイズ（Make Chrome Yours）」→「機能性と UI（Functionality & UI）」
+■ 言語: 日本語（追加で英語の掲載情報も登録できます）
+
+■ 説明（日本語）— ここから ------------------------------------------
+UbiUp は、スマホのブラウザを指のジェスチャーで操作するための拡張機能です。Sleipnir のマウスジェスチャーのように、画面をなぞったり、長押ししてから描いたりするだけで、戻る・タブを閉じる・リンクを新しいタブで開くといった操作ができます。ページのフォントや文字サイズ、配色も好みに合わせて変えられます。
+
+【ジェスチャー】
+・ページを横になぞるだけ、または長押ししてから描くだけで操作できます（画面の端から描く・ボタンから描く方法も選べます）
+・上下左右の組み合わせに「長押し」も加えた、自由なジェスチャーを登録できます。登録は指で描くだけです
+・リンクや画像の上で描いたときは、別の動作を割り当てられます（例: リンクの上で ↓ = バックグラウンドのタブで開く）
+・長押しの時間、描き始めるまでの猶予、開始の通知（表示 / 振動のみ / なし）を調整できます
+・長押しによる文字選択も、これまでどおり使えます
+
+【割り当てられる動作（67 種類）】
+戻る・進む・再読み込み、ページの先頭 / 末尾へ、タブを閉じる・複製・切り替え、閉じたタブを開き直す、リンクを新しいタブ / バックグラウンドで開く、URL・タイトルのコピー、共有、選択した文字の検索、ブックマークやリーディングリストに追加、画面を画像で保存、ズーム、全画面、翻訳ページを開く、指定した URL を開く、配色の切り替え など
+
+【ページの配色】
+・背景・文字・リンク・見出し・コード・入力欄・ボタンなど 15 か所の色を、好みの配色に変えられます
+・ダーク / ブラック（有機 EL 向け）/ ライト / セピア / Solarized の配色を内蔵。1 色ずつの調整もできます
+・VS Code の色テーマを使えます。Open VSX で検索してそのまま取り込めるほか、.json や .vsix のファイルからも取り込めます
+・サイトごとに ON/OFF や配色を切り替えられます
+・ジェスチャーの軌跡や表示の色を、配色に合わせることもできます
+
+【フォントと文字サイズ】
+・書体、文字サイズ、行間、字間を変更できます。手持ちのフォントファイル（TTF / OTF / TTC / WOFF / WOFF2）も取り込めます
+・PC 向けのページ（スマホ用の表示に対応しておらず縮小表示されるページ）では、文字を読みやすい大きさに自動で拡大します
+
+【そのほか】
+・サイトごとの設定、設定のバックアップと復元
+・日本語 / 英語に対応
+
+【対応ブラウザ】
+拡張機能を使える Android 版ブラウザ（Vivaldi など）でのタッチ操作を主な対象にしています。パソコン版 Chrome でも、フォント・配色の変更や、画面上のボタンからのジェスチャーを使えます。
+
+【プライバシー】
+閲覧履歴やページの内容などを収集・送信することはありません。設定はブラウザ内にだけ保存します。詳しくはプライバシーポリシーをご覧ください。
+-------------------------------------------------------------- ここまで
+
+■ 説明（英語）— ここから --------------------------------------------
+UbiUp lets you control your mobile browser with finger gestures. Like the classic Sleipnir mouse gestures, just swipe across the page or hold and draw to go back, close tabs or open links in new tabs. You can also change the fonts, text size and colors of the pages you read.
+
+GESTURES
+- Just swipe across the page, or hold and then draw (you can also start from the screen edge or from an on-screen button)
+- Register any combination of up / down / left / right, including "Hold". Simply draw to register
+- Assign different actions when you draw on a link or image (e.g. ↓ on a link = open in a background tab)
+- Adjust the hold time, the delay before drawing, and start feedback (show / vibrate only / none)
+- Long-press text selection keeps working
+
+67 ACTIONS
+Back, forward, reload, scroll to top / bottom, close / duplicate / switch tabs, reopen closed tab, open links in a new or background tab, copy URL or title, share, search selected text, add to bookmarks or reading list, save a screenshot, zoom, full screen, translate, open a custom URL, switch page colors, and more
+
+PAGE COLORS
+- Change 15 colors, including background, text, links, headings, code, inputs and buttons
+- Built-in schemes: Dark, Black (for OLED), Light, Sepia and Solarized. Fine-tune each color
+- Use VS Code color themes: search Open VSX and import in one tap, or import .json / .vsix files
+- Turn colors on or off, or pick a scheme, per site
+- Optionally match the gesture trail and overlay to the color scheme
+
+FONTS AND TEXT SIZE
+- Change typeface, text size, line height and letter spacing. Import your own font files (TTF / OTF / TTC / WOFF / WOFF2)
+- On desktop-only pages that are shown zoomed out, text is enlarged to a readable size automatically
+
+MORE
+- Per-site settings, backup and restore
+- Japanese and English
+
+SUPPORTED BROWSERS
+Designed mainly for touch on Android browsers that support extensions (such as Vivaldi). On desktop Chrome you can use the font and color features and draw gestures from the on-screen button.
+
+PRIVACY
+UbiUp does not collect or send your browsing history or page content. Settings are stored only in your browser. See the privacy policy for details.
+-------------------------------------------------------------- ここまで
+
+■ 画像
+  メールに添付: store-icon-128.png（ストアアイコン 128x128）、promo-small-440x280.png（プロモーション タイル 小。日本語）、promo-small-440x280-en.png（同 英語）
+  スクリーンショットとマーキーは、次のどちらかから取ってください（中身は同じです）
+    ・Claude とのチャットで送った ubiup-store-images-1.4.2.zip（ja/ に日本語、en/ に英語）
+    ・GitHub のリポジトリ sylphs74/UbiUp の store/ フォルダ（日本語）と store/en/ フォルダ（英語）
+  スクリーンショット 1280x800: screenshot-01-gesture / 02-link / 03-colors / 04-font / 05-custom（この順で登録）
+  マーキー 1400x560（任意）: promo-marquee-1400x560.png
+
+■ 公式 URL / ホームページ: https://github.com/sylphs74/UbiUp
+■ サポート URL: https://github.com/sylphs74/UbiUp/issues
+
+======================================================================
+2. プライバシーへの取り組み（Privacy practices）
+======================================================================
+
+■ 単一用途（Single purpose）
+  [EN] Make browsing on a phone more comfortable: run browser actions with touch gestures drawn on the page, and adjust how pages are displayed (fonts, text size and colors) to make them easier to read.
+  [JA] スマホでのブラウジングを快適にすること。ページ上で描いたタッチジェスチャーでブラウザの操作を実行し、ページの表示（フォント・文字サイズ・配色）を読みやすく調整します。
+
+■ 権限の理由（Permission justification）
+  storage
+    [EN] Saves the user's gesture assignments, display settings, per-site settings and imported color themes in the browser.
+    [JA] ジェスチャーの割り当て、表示の設定、サイトごとの設定、取り込んだ配色をブラウザ内に保存するため。
+  unlimitedStorage
+    [EN] Stores font files the user imports (CJK fonts are often 10–20 MB, exceeding the default 10 MB quota). The files stay on the device.
+    [JA] 利用者が取り込むフォントファイル（日本語フォントは 10〜20MB あり、標準の上限 10MB を超える）を保存するため。端末の外には送りません。
+  tabs
+    [EN] Runs tab actions assigned to gestures: open links in new or background tabs, close, duplicate, switch, move and reload tabs, change zoom, and save a screenshot of the visible tab (captureVisibleTab).
+    [JA] ジェスチャーに割り当てたタブの操作（リンクを新しいタブ・バックグラウンドで開く、タブを閉じる・複製・切り替え・移動・再読み込み、ズーム、表示中のタブを画像で保存）を実行するため。
+  sessions
+    [EN] Implements the "Reopen closed tab" gesture action (sessions.getRecentlyClosed / restore).
+    [JA] ジェスチャーの「閉じたタブを開き直す」を実行するため。
+  bookmarks
+    [EN] Implements the "Add to bookmarks" / "Toggle bookmark" gesture actions and lets the user choose the folder. Bookmarks are never read for any other purpose or sent anywhere.
+    [JA] ジェスチャーの「ブックマークに追加・解除」と、保存先フォルダの選択のため。それ以外の目的で読み取ったり、送信したりしません。
+  readingList
+    [EN] Implements the "Add to reading list" gesture action.
+    [JA] ジェスチャーの「リーディングリストに追加」を実行するため。
+  ホスト権限（<all_urls>） / content script（すべてのサイト）
+    [EN] UbiUp's core function works on every page the user visits: it recognizes the gestures drawn on the page and applies the user's font, text size and color settings. It is also needed to capture the visible tab for "Save screenshot" and to download fonts or color themes from a URL the user enters or from Open VSX when the user searches for themes. No page content or browsing data is collected or sent.
+    [JA] 中心となる機能（ページ上で描いたジェスチャーの認識、フォント・文字サイズ・配色の適用）は、利用者が開くすべてのページで動く必要があるため。また「画面を画像で保存」と、利用者が入力した URL や Open VSX（テーマの検索時）からのフォント・色テーマの取得にも使います。ページの内容や閲覧データを収集・送信することはありません。
+
+■ リモートコード（Remote code）
+  「いいえ、リモートコードは使用していません」を選択
+  [EN] No. All JavaScript is included in the package. Imported VS Code themes and fonts are data (JSON / font files) and are never executed as code.
+
+■ データの使用（Data usage）
+  収集するユーザーデータ: どの項目にもチェックを入れない（何も収集しない）
+  次の 3 つの宣言にはすべてチェック:
+    ・承認されている以外の用途で第三者にユーザーデータを販売、転送しない
+    ・アイテムの単一用途と関係のない目的でユーザーデータを使用、転送しない
+    ・信用力の判断や融資目的でユーザーデータを使用、転送しない
+
+■ プライバシーポリシーの URL
+  https://github.com/sylphs74/UbiUp/blob/main/PRIVACY.md
+  ※ 現在リポジトリが非公開のため、この URL は他の人から見えません。申請前に公開にしてください（メール本文参照）。
+
+======================================================================
+3. 配布（Distribution）
+======================================================================
+  公開設定: まずは「限定公開（Unlisted）」がおすすめです（URL を知っている人だけがインストールでき、審査も同じ）
+  地域: すべての地域
+  価格: 無料
+
+======================================================================
+4. 審査担当者への補足（Test instructions — 任意の欄に記入）
+======================================================================
+  [EN] UbiUp is designed for touch devices. To test on desktop Chrome: open DevTools > Toggle device toolbar (touch emulation), reload the page, then swipe horizontally on the page (swipe left = Back by default), or long-press and draw. Without touch emulation, drag from the round gesture button shown on the page (on by default; "Gesture button" on the Trigger tab of the options), or tap it to open a drawing pad. Page colors: Options > Colors > turn on "Change page colors". Fonts: Options > Fonts.
