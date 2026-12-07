@@ -39,6 +39,7 @@ UbiUp（以下「本拡張機能」）は、利用者の個人情報や閲覧情
 | ブックマーク | ジェスチャーでブックマークに追加・解除（ブックマークの内容を読み取って送信することはありません） |
 | リーディングリスト | ジェスチャーでリーディングリストに追加 |
 | ストレージ（容量無制限を含む） | 設定と、取り込んだフォントの保存 |
+| スクリプトの実行 | 拡張機能を更新したとき、開いているタブに同梱の content script を入れ直す（外部のコードは実行しません） |
 
 ### お問い合わせと変更
 
@@ -81,6 +82,7 @@ Actions such as "Translate", "Search" and "Open URL" simply open that page in yo
 | Bookmarks | Adding or removing a bookmark with a gesture (bookmarks are never read out or sent anywhere) |
 | Reading list | Adding a page to the reading list with a gesture |
 | Storage (including unlimited storage) | Saving settings and imported fonts |
+| Scripting | Re-injecting UbiUp's own packaged content script into open tabs after an update (no remote code) |
 
 ### Changes and contact
 

@@ -23,6 +23,7 @@
       onChanged: { addListener: (f) => L.storage.push(f) }
     },
     runtime: {
+      id: 'ubiuptest',
       sendMessage: async (m) => {
         window.__sent.push(m);
         return { ok: true, message: m.action === 'tab_reopen' ? '閉じたタブはありません' : null };

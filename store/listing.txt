@@ -123,6 +123,9 @@ UbiUp does not collect or send your browsing history or page content. Settings a
   readingList
     [EN] Implements the "Add to reading list" gesture action.
     [JA] ジェスチャーの「リーディングリストに追加」を実行するため。
+  scripting
+    [EN] When UbiUp is updated, re-injects its own packaged content script into tabs that are already open, so gestures and display settings keep working without reloading each page. No remote code is injected.
+    [JA] UbiUp を更新したときに、すでに開いているタブへ同梱の content script を入れ直し、ページを再読み込みしなくてもジェスチャーと表示の設定が動くようにするため。外部のコードは実行しません。
   ホスト権限（<all_urls>） / content script（すべてのサイト）
     [EN] UbiUp's core function works on every page the user visits: it recognizes the gestures drawn on the page and applies the user's font, text size and color settings. It is also needed to capture the visible tab for "Save screenshot" and to download fonts or color themes from a URL the user enters or from Open VSX when the user searches for themes. No page content or browsing data is collected or sent.
     [JA] 中心となる機能（ページ上で描いたジェスチャーの認識、フォント・文字サイズ・配色の適用）は、利用者が開くすべてのページで動く必要があるため。また「画面を画像で保存」と、利用者が入力した URL や Open VSX（テーマの検索時）からのフォント・色テーマの取得にも使います。ページの内容や閲覧データを収集・送信することはありません。

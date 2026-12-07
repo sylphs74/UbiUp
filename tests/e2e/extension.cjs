@@ -466,6 +466,30 @@ ${Array.from({ length: 30 }, (_, i) => `<p>段落 ${i}</p>`).join('')}
       await pg.screenshot({ path: path.join(OUT, 'csp-cjkfont.png') });
     }
     check('設定画面: スクリプトエラーなし', optErrors.length === 0, optErrors);
+
+    // ---------------------------------------------------------------- 更新時の入れ直し（開いているタブ）
+    // テスト環境では chrome.runtime.reload() で拡張機能が無効になるため、入れ直しの処理だけを直接呼ぶ。
+    // 動いている content script があるタブでは二重に動かない（UI が 1 つのまま、応答も 1 つ）
+    {
+      const pg = await ctx.newPage();
+      await pg.goto('https://strict.test/reload');
+      await sleep(500);
+      const before = await pg.evaluate(() => document.querySelectorAll('ubiup-root').length);
+      const res = await sw.evaluate(async () => {
+        await reinjectContentScripts();
+        await new Promise((r) => setTimeout(r, 800));
+        const [tab] = await chrome.tabs.query({ url: 'https://strict.test/reload' });
+        const inj = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!globalThis.__ubiupReinject });
+        let pong;
+        try { pong = await chrome.tabs.sendMessage(tab.id, { type: 'ping' }); } catch (e) { pong = String(e); }
+        return { injected: inj[0] && inj[0].result, pong };
+      });
+      await sleep(300);
+      const after = await pg.evaluate(() => document.querySelectorAll('ubiup-root').length);
+      check('更新時に開いているタブへ content script を入れ直せる（動いているタブでは二重にならない）',
+        res.injected === true && res.pong && res.pong.ok === true && before === after, { before, after, res });
+      await pg.close();
+    }
   } finally {
     await ctx.close();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -8,7 +8,18 @@
 (() => {
   'use strict';
   if (window.top !== window) return;
-  if (window.__ubiupLoaded) return;
+  // 拡張機能を更新・再インストールすると、開いていたタブの content script は拡張機能と通信できなくなり（orphan）、
+  // 古い判定・古い設定のまま動き続ける。更新時は background が新しい content script を入れ直すので、
+  // 古い方は後を譲って止まる（ページを再読み込みしなくても新しい版になる）
+  const TAKEOVER = 'ubiup:takeover';
+  const prev = window.__ubiupInstance;
+  if (prev && prev.alive()) return; // 同じ拡張機能の content script がすでに動いている
+  if (window.__ubiupLoaded && !prev) return; // 1.4.3 以前の古い版が残っている（再読み込みまでそのまま）
+  if (prev) prev.shutdown();
+  // 別の world で動いている古い版にも知らせる
+  document.dispatchEvent(new CustomEvent(TAKEOVER));
+  // 1.4.3 以前の古い版は止められない。二重に動かないよう、入れ直しのときは何もしない
+  if (globalThis.__ubiupReinject && document.querySelector('ubiup-root')) return;
   window.__ubiupLoaded = true;
 
   const U = globalThis.UbiUp;
@@ -20,10 +31,21 @@
 
   let S = U.normalizeSettings({});
   let ready = false;
+  let dead = false;
+
+  /** 拡張機能と通信できるか（更新・削除されると false）。読み込んだときの runtime を見る */
+  const RUNTIME = chrome.runtime;
+  function alive() {
+    try {
+      return !dead && !!(RUNTIME && RUNTIME.id);
+    } catch (e) {
+      return false;
+    }
+  }
 
   // ---------------------------------------------------------------- settings
   const site = () => S.sites[host] || {};
-  const gestureActive = () => S.gesture.enabled && site().gesture !== false;
+  const gestureActive = () => !dead && S.gesture.enabled && site().gesture !== false;
   const fabVisible = () => gestureActive() && S.gesture.fab && site().fab !== false;
   const directActive = () => S.gesture.direct && site().direct !== false;
   const fontActive = () => (site().font !== undefined ? site().font : S.font.enabled);
@@ -107,7 +129,7 @@
     <path d="M5 17 L5 7 L12 7"/><path d="M9.5 4.5 L12 7 L9.5 9.5"/><path d="M12 17 L19 17"/><path d="M16.5 14.5 L19 17 L16.5 19.5"/></svg>`;
 
   function ensureUI() {
-    if (rootEl && rootEl.isConnected) return;
+    if (dead || rootEl && rootEl.isConnected) return;
     if (!rootEl) {
       rootEl = document.createElement(HOST_TAG);
       shadow = rootEl.attachShadow({ mode: 'closed' });
@@ -408,6 +430,7 @@
 
   function onTouchStart(e) {
     if (!ready || !gestureActive() || session && session.source !== 'touch') return;
+    if (!alive()) return shutdown();
     if (inOurUI(e)) return;
     // 文字選択モード中は UbiUp のタッチ操作を一時停止
     if (Date.now() < selectModeUntil) return;
@@ -1640,7 +1663,38 @@
     else document.addEventListener('DOMContentLoaded', start, { once: true });
   }));
 
-  // テスト用フック
+  /**
+   * 後を譲って止まる: ジェスチャーと UI を止める。
+   * 配色・フォントの <style> は同じ id なので新しい content script がそのまま引き継ぐ（消すと一瞬元の色に戻る）。
+   * 文字の拡大は要素ごとに書き込んでいて引き継げないので、元に戻しておく
+   */
+  function shutdown() {
+    if (dead) return;
+    try {
+      cancelTouch();
+      closePad();
+      if (session) endGesture(false);
+    } catch (e) { /* ignore */ }
+    dead = true;
+    ready = false;
+    try {
+      BgMarker.stop();
+      TextScaler.clear();
+    } catch (e) { /* ignore */ }
+    keepAlive.disconnect();
+    clearTimeout(holdTimer);
+    if (rootEl) rootEl.remove();
+    document.removeEventListener(TAKEOVER, onTakeover);
+    if (window.__ubiupInstance === instance) window.__ubiupInstance = null;
+  }
+  // 新しい content script が入ってきた（別の world から）。自分が orphan なら止まる
+  function onTakeover() {
+    if (!alive()) shutdown();
+  }
+  const instance = { alive, shutdown };
+  window.__ubiupInstance = instance;
+  document.addEventListener(TAKEOVER, onTakeover);
+
   // テスト用フック（E2E テストが __UBIUP_TEST を立てたときだけ公開）
   if (globalThis.__UBIUP_TEST) window.__ubiupDebug = {
     get autoFit() { return autoFitCache; },

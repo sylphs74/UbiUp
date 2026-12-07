@@ -366,7 +366,7 @@
     'カスタムフォント': 'Custom font',
     '簡易ダークモード': 'Simple dark mode',
     '自動拡大 OFF': 'Auto-enlarge off',
-    "最初の方向を決める長さです。曲がった後はこの 6 割、指を離す直前は半分の長さで次の方向になります": "Length that sets the first direction. After a turn, 60% of this starts the next direction; just before lifting your finger, half of it",
+    "最初の方向を決める長さです。曲がった後はこの 6 割（最大 24px）、指を離す直前は半分（最大 20px）の長さで次の方向になります": "Length that sets the first direction. After a turn, 60% of this (up to 24px) starts the next direction; just before lifting your finger, half of it (up to 20px)",
     "配色の色から選ぶ": "Pick from the color scheme",
     "配色「{name}」の色": "Colors of \"{name}\"",
     "ジェスチャーの色": "Gesture colors",

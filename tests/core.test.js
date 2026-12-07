@@ -327,6 +327,19 @@ test('3 ストローク（↑→↓）でも途中のストロークを削らな
   assert.strictEqual(recog([...line(0, 100, 0, 40), ...line(0, 40, 28, 40, 7), ...line(28, 40, 28, 100)]), 'URD');
 });
 
+test('1ストロークを長くしても、曲がった後の基準は 24px・描き終わりは 20px まで（minStroke 80: 長押し → ↓120 → →28）', () => {
+  const r = new U.Recognizer({ minStroke: 80 });
+  assert.strictEqual(r.turn, 24);
+  assert.strictEqual(r.endMin, 20);
+  r.start(0, 0);
+  r.hold();
+  for (const [x, y] of [...line(0, 0, 1, 120, 20), ...line(1, 120, 29, 121, 7)]) r.move(x, y, 1);
+  r.finish();
+  assert.strictEqual(r.gesture, 'HDR');
+  // 最初の方向は minStroke のまま
+  assert.strictEqual(recog(line(0, 0, 0, 60), { minStroke: 80 }), '');
+});
+
 test('長押しの直後の最初の方向は、曲がり角の短い基準ではなく minStroke で決める（指のずれで誤作動しない）', () => {
   const r = new U.Recognizer({ minStroke: 30 });
   r.start(0, 0);

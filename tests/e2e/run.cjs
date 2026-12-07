@@ -139,6 +139,41 @@ function path2(...segs) {
       await ctx.close();
     }
 
+    // ---------------------------------------------------------------- 更新で入れ直したとき
+    {
+      // 拡張機能を更新すると古い content script は orphan になり、古い判定のまま動き続けていた。
+      // 新しい content script を入れ直すと、古い方は後を譲って止まる（別の world 相当: 古い方の参照は見えない）
+      const { ctx, page, touch } = await newPage(browser);
+      await page.evaluate(({ core, content }) => {
+        const old = window.chrome.runtime;
+        window.chrome.runtime = Object.assign({}, old, { id: 'ubiupnew' });
+        old.id = undefined; // 古い content script から見ると拡張機能と通信できない
+        window.__ubiupInstance = undefined; // 別の world なので見えない
+        window.__ubiupLoaded = undefined;
+        globalThis.__ubiupReinject = true;
+        (0, eval)(core);
+        (0, eval)(content);
+      }, { core: CORE, content: CONTENT });
+      await sleep(400);
+      const roots = await page.evaluate(() => document.querySelectorAll('ubiup-root').length);
+      check('更新で入れ直すと、古い content script の UI が消えて 1 つだけになる', roots === 1, roots);
+      await page.evaluate(() => { window.__sent.length = 0; });
+      await touch.draw(path2([200, 400], [200, 520], [300, 520]), { hold: 420 });
+      await sleep(200);
+      const sentR = await page.evaluate(() => window.__sent.filter((m) => m.type === 'exec'));
+      check('入れ直した後のジェスチャーは 1 回だけ実行される（古い方は動かない）', sentR.length === 1 && sentR[0].action === 'tab_close', sentR);
+
+      // 入れ直さなかったタブ: 古い content script は拡張機能と通信できないと分かったら止まる
+      const p2 = await newPage(browser);
+      await p2.page.evaluate(() => { window.chrome.runtime.id = undefined; window.__sent.length = 0; });
+      await p2.touch.draw(path2([200, 400], [200, 520], [300, 520]), { hold: 420 });
+      await sleep(200);
+      const st2 = await p2.page.evaluate(() => ({ sent: window.__sent.length, roots: document.querySelectorAll('ubiup-root').length }));
+      check('拡張機能と通信できなくなった content script はジェスチャーを止める', st2.sent === 0 && st2.roots === 0, st2);
+      await p2.ctx.close();
+      await ctx.close();
+    }
+
     // ---------------------------------------------------------------- 長押しをジェスチャーに含める
     {
       const U = require(path.join(ROOT, 'src/shared/core.js'));

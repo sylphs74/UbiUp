@@ -351,7 +351,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.runtime.onInstalled.addListener(async (details) => {
   const r = await chrome.storage.local.get(KEY);
   await chrome.storage.local.set({ [KEY]: U.normalizeSettings(r[KEY]) });
+  if (details.reason === 'install' || details.reason === 'update') reinjectContentScripts();
   if (details.reason === 'install') {
     try { await chrome.runtime.openOptionsPage(); } catch (e) { /* ignore */ }
   }
 });
+
+/**
+ * 開いているタブに content script を入れ直す。
+ *   更新・再インストールすると、開いていたタブの古い content script は拡張機能と通信できなくなり、
+ *   古い判定・古い設定のまま動き続ける（ページを再読み込みするまで直らない）。
+ *   新しい content script は古い方を止めてから動き始める
+ */
+async function reinjectContentScripts() {
+  if (!chrome.scripting) return;
+  const cs = (chrome.runtime.getManifest().content_scripts || [])[0];
+  if (!cs) return;
+  let tabs = [];
+  try { tabs = await chrome.tabs.query({}); } catch (e) { return; }
+  for (const tab of tabs) {
+    if (!tab.id || !/^(https?|file):/.test(tab.url || '') || tab.discarded) continue;
+    const target = { tabId: tab.id };
+    chrome.scripting.executeScript({ target, func: () => { globalThis.__ubiupReinject = true; } })
+      .then(() => chrome.scripting.executeScript({ target, files: cs.js }))
+      .catch(() => { /* 入れられないページ（ストアなど）は再読み込みで有効になる */ });
+  }
+}

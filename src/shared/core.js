@@ -341,6 +341,8 @@
    *   手ぶれ:     STEP 未満の細かい動きでは pivot を動かさない。斜めに流れても主な向きで判定する
    */
   const STEP = 6; // この距離（画面 px）ごとに、動いている向きを見る
+  const TURN_MAX = 24; // 曲がった後の次の方向を決める長さの上限（画面 px）
+  const END_MAX = 20; // 指を離す直前のストロークの上限（画面 px）
   class Recognizer {
     constructor(opts) {
       this.minStroke = (opts && opts.minStroke) || 30;
@@ -356,11 +358,13 @@
       this.travel = 0;
       this.last = null;
     }
+    // 曲がった後のストロークは短くなりやすいので、最初より短くてよい。
+    // 1ストロークを長めに設定していても、曲がった後は TURN_MAX を超えない（長くすると曲がりを取りこぼす）
     get turn() {
-      return Math.max(10, this.minStroke * 0.6); // 曲がった後のストロークは短くなりやすいので、最初より短くてよい
+      return Math.min(TURN_MAX, Math.max(10, this.minStroke * 0.6));
     }
     get endMin() {
-      return Math.max(8, this.minStroke * 0.5); // 指を離す直前の最後のストローク
+      return Math.min(END_MAX, Math.max(8, this.minStroke * 0.5)); // 指を離す直前の最後のストローク
     }
     start(x, y) {
       this.reset();
