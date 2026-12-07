@@ -369,6 +369,7 @@
   function endGesture(execute) {
     if (!session) return '';
     clearTimeout(holdTimer);
+    if (execute) rec.finish(); // 描き終わりの短いストロークも拾う
     const g = rec.gesture;
     const moved = session.moved;
     const gctx = session.ctx;

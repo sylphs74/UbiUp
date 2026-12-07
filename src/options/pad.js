@@ -91,6 +91,7 @@
       clearTimeout(holdTimer);
       el.classList.remove('drawing');
       setTimeout(clear, 350);
+      if (e.type === 'pointerup' && rec.finish() && opts.onChange) opts.onChange(rec.gesture);
       if (opts.onEnd) opts.onEnd(rec.gesture);
     };
     el.addEventListener('pointerup', end);

@@ -271,3 +271,69 @@ test('.vsix から色テーマを取り出す（include と表示名の置き換
   assert.equal(colors.fg, '#eeeeee'); // 子が優先
   assert.equal(colors.link, '#55aaff');
 });
+
+// ---------------------------------------------------------------- 認識の判定基準（曲がり角・描き終わり）
+const recog = (pts, opts) => U.recognizePoints(pts, Object.assign({ minStroke: 30 }, opts));
+
+test('動画の事例: 長押し → ↓ 約 72px → → 約 24px は「長押し↓→」（以前は → が消えて「長押し↓」）', () => {
+  const r = new U.Recognizer({ minStroke: 30 });
+  r.start(100, 100);
+  r.hold();
+  for (const [x, y] of [...line(100, 100, 102, 172, 24), ...line(102, 172, 126, 174, 8)]) r.move(x, y, 1);
+  r.finish();
+  assert.strictEqual(r.gesture, 'HDR');
+});
+
+test('区切りが角をまたいでも、曲がった後のストロークを削らない（↓55 → 30）', () => {
+  assert.strictEqual(recog([...line(0, 0, 0, 55, 11), ...line(0, 55, 30, 55, 10)]), 'DR');
+});
+
+test('曲がった後は minStroke の 6 割で次の方向になる（↓80 → 20 で ↓→、描いている途中でも）', () => {
+  assert.strictEqual(recog([...line(0, 0, 0, 80), ...line(0, 80, 20, 80, 6)], { noFinish: true }), 'DR');
+});
+
+test('描き終わりは minStroke の半分で拾う（↓80 → 16）', () => {
+  const pts = [...line(0, 0, 0, 80), ...line(0, 80, 16, 80, 6)];
+  assert.strictEqual(recog(pts, { noFinish: true }), 'D');
+  assert.strictEqual(recog(pts), 'DR');
+});
+
+test('指を離すときの小さなぶれは拾わない（↓100 → 8）', () => {
+  assert.strictEqual(recog([...line(0, 0, 0, 100), ...line(0, 100, 8, 102, 4)]), 'D');
+});
+
+test('曲がった後の横線が斜めに下がっていても →（↓ のあと 25° 下がりの →）', () => {
+  assert.strictEqual(recog([...line(0, 0, 0, 80), ...line(0, 80, 60, 108, 20)]), 'DR');
+});
+
+test('斜めに流れた縦線は ↓ のまま（35° 傾いた ↓）', () => {
+  assert.strictEqual(recog(line(0, 0, 70, 100, 40)), 'D');
+});
+
+test('角が丸くても ↓→ になる', () => {
+  const arc = [];
+  for (let i = 0; i <= 12; i++) {
+    const t = (Math.PI / 2) * (i / 12);
+    arc.push([20 - 20 * Math.cos(t), 80 + 20 * Math.sin(t)]);
+  }
+  assert.strictEqual(recog([...line(0, 0, 0, 80), ...arc, ...line(20, 100, 60, 100)]), 'DR');
+});
+
+test('折り返し（↓ のあと ↑）', () => {
+  assert.strictEqual(recog([...line(0, 0, 0, 80), ...line(0, 80, 0, 55, 6)]), 'DU');
+});
+
+test('3 ストローク（↑→↓）でも途中のストロークを削らない', () => {
+  assert.strictEqual(recog([...line(0, 100, 0, 40), ...line(0, 40, 28, 40, 7), ...line(28, 40, 28, 100)]), 'URD');
+});
+
+test('長押しの直後の最初の方向は、曲がり角の短い基準ではなく minStroke で決める（指のずれで誤作動しない）', () => {
+  const r = new U.Recognizer({ minStroke: 30 });
+  r.start(0, 0);
+  r.hold();
+  for (const [x, y] of line(0, 0, -21, 0, 7)) r.move(x, y, 1);
+  r.finish();
+  assert.strictEqual(r.gesture, 'H');
+  for (const [x, y] of line(-21, 0, -40, 0, 7)) r.move(x, y, 1);
+  assert.strictEqual(r.gesture, 'HL');
+});

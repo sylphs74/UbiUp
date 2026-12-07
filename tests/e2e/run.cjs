@@ -107,6 +107,11 @@ function path2(...segs) {
       });
       const sent = await page.evaluate(() => window.__sent);
       check('長押し→↓→ で「タブを閉じる」を background に送信', sent.some((m) => m.type === 'exec' && m.action === 'tab_close'), sent);
+      // 実機の動画の事例: 長押し → ↓ 約 72px → → 約 24px（曲がった後が短い）。以前は → が消えて「長押し↓」になっていた
+      await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; });
+      await touch.draw(path2([150, 300], [151, 372], [175, 373]), { hold: 420, step: 4 });
+      const sent2 = await page.evaluate(() => window.__sent);
+      check('長押し→↓（72px）→（24px）の短い曲がりでも「タブを閉じる」', sent2.some((m) => m.type === 'exec' && m.action === 'tab_close'), sent2);
 
       // 長押しせずにスワイプ → 通常スクロール（ジェスチャーにならない）
       await page.evaluate(() => { window.__sent.length = 0; window.__calls.length = 0; window.scrollTo(0, 0); });

@@ -329,6 +329,18 @@
    *   scale: 画面 px と CSS px の比（visualViewport.scale）。
    *   minStroke は画面 px で指定し、ズーム倍率に依存しないようにする。
    */
+  /**
+   * ジェスチャーの認識器（上下左右 + 長押し）
+   *
+   *   最初の方向: 始点から minStroke 以上動いたら、縦横の大きい方で決める
+   *   曲がり角:   今の方向に進み続けている間は「角の候補（pivot）」を指先に合わせて進める。
+   *               進まなくなってから pivot を起点に別の方向へ turn 以上動いたら、次の方向として確定する
+   *               （以前は minStroke ごとに区切っていたため、区切りが角をまたぐと次のストロークが
+   *                 削られ、曲がった後に 45〜60px ほど描かないと認識されなかった）
+   *   指を離したとき: 最後の曲がりは finish() で end 以上あれば確定する（描き終わりは短くなりやすい）
+   *   手ぶれ:     STEP 未満の細かい動きでは pivot を動かさない。斜めに流れても主な向きで判定する
+   */
+  const STEP = 6; // この距離（画面 px）ごとに、動いている向きを見る
   class Recognizer {
     constructor(opts) {
       this.minStroke = (opts && opts.minStroke) || 30;
@@ -337,30 +349,34 @@
     }
     reset() {
       this.dirs = [];
-      this.anchor = null;
+      this.anchor = null; // 始点（最初の方向を決めるまで）
+      this.pivot = null; // 角の候補（最後に今の方向へ進んだ位置）
+      this.stepFrom = null; // 動いている向きを見るための基準
       this.overflow = false;
       this.travel = 0;
       this.last = null;
     }
+    get turn() {
+      return Math.max(10, this.minStroke * 0.6); // 曲がった後のストロークは短くなりやすいので、最初より短くてよい
+    }
+    get endMin() {
+      return Math.max(8, this.minStroke * 0.5); // 指を離す直前の最後のストローク
+    }
     start(x, y) {
       this.reset();
       this.anchor = { x, y };
+      this.pivot = { x, y };
+      this.stepFrom = { x, y };
       this.last = { x, y };
     }
-    /** @returns {boolean} 方向列が変化したら true */
-    move(x, y, scale) {
-      if (!this.anchor) return false;
-      const s = scale || 1;
-      this.travel += Math.hypot(x - this.last.x, y - this.last.y) * s;
-      this.last = { x, y };
-      const dx = (x - this.anchor.x) * s;
-      const dy = (y - this.anchor.y) * s;
-      if (Math.hypot(dx, dy) < this.minStroke) return false;
-      let dir;
-      if (Math.abs(dx) > Math.abs(dy)) dir = dx > 0 ? 'R' : 'L';
-      else dir = dy > 0 ? 'D' : 'U';
-      this.anchor = { x, y };
-      if (this.dirs[this.dirs.length - 1] === dir) return false;
+    static quantize(dx, dy) {
+      return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : dy > 0 ? 'D' : 'U';
+    }
+    get current() {
+      return this.dirs[this.dirs.length - 1] || '';
+    }
+    push(dir) {
+      if (this.current === dir) return false;
       if (this.dirs.length >= this.maxStrokes) {
         this.overflow = true;
         return false;
@@ -368,15 +384,63 @@
       this.dirs.push(dir);
       return true;
     }
+    /** @returns {boolean} 方向列が変化したら true */
+    move(x, y, scale) {
+      if (!this.anchor) return false;
+      const s = scale || 1;
+      this.lastScale = s;
+      this.travel += Math.hypot(x - this.last.x, y - this.last.y) * s;
+      this.last = { x, y };
+      const cur = this.current;
+      // まだ方向が無い（長押しの直後も含む）: 起点から minStroke で決める
+      //   長押しの後は指が少しずれやすいので、短い基準（turn）にはしない
+      if (!cur || cur === 'H') {
+        const from = cur === 'H' ? this.pivot : this.anchor;
+        const dx = (x - from.x) * s;
+        const dy = (y - from.y) * s;
+        if (Math.hypot(dx, dy) < this.minStroke) return false;
+        const dir = Recognizer.quantize(dx, dy);
+        this.pivot = { x, y };
+        this.stepFrom = { x, y };
+        return this.push(dir);
+      }
+      // 今の方向に進んでいる間は pivot を進める（手ぶれ程度の細かい動きは見ない）
+      const sx = (x - this.stepFrom.x) * s;
+      const sy = (y - this.stepFrom.y) * s;
+      if (Math.hypot(sx, sy) >= STEP) {
+        if (Recognizer.quantize(sx, sy) === cur) this.pivot = { x, y };
+        this.stepFrom = { x, y };
+      }
+      return this.tryTurn(x, y, s, this.turn);
+    }
+    /** pivot から別の方向へ min 以上動いていたら、次の方向として確定する */
+    tryTurn(x, y, s, min) {
+      const cur = this.current;
+      if (!cur || cur === 'H' || !this.pivot) return false;
+      const dx = (x - this.pivot.x) * s;
+      const dy = (y - this.pivot.y) * s;
+      const dir = Recognizer.quantize(dx, dy);
+      if (dir === cur) return false;
+      // 新しい向きの成分（主な軸）が min 以上
+      const main = dir === 'L' || dir === 'R' ? Math.abs(dx) : Math.abs(dy);
+      if (main < min) return false;
+      this.pivot = { x, y };
+      this.stepFrom = { x, y };
+      return this.push(dir);
+    }
+    /** 指を離した: 描き終わりの短いストロークも拾う */
+    finish() {
+      if (!this.last) return false;
+      return this.tryTurn(this.last.x, this.last.y, this.lastScale || 1, this.endMin);
+    }
     /** 指を止めた（長押し）。直前も長押しなら何もしない */
     hold() {
-      if (!this.anchor || this.dirs[this.dirs.length - 1] === 'H') return false;
-      if (this.dirs.length >= this.maxStrokes) {
-        this.overflow = true;
-        return false;
+      if (!this.anchor || this.current === 'H') return false;
+      if (!this.push('H')) return false;
+      if (this.last) {
+        this.pivot = { x: this.last.x, y: this.last.y };
+        this.stepFrom = { x: this.last.x, y: this.last.y };
       }
-      this.dirs.push('H');
-      if (this.last) this.anchor = { x: this.last.x, y: this.last.y };
       return true;
     }
     get gesture() {
@@ -390,6 +454,7 @@
     if (!points.length) return '';
     r.start(points[0][0], points[0][1]);
     for (let i = 1; i < points.length; i++) r.move(points[i][0], points[i][1], opts && opts.scale);
+    if (!(opts && opts.noFinish)) r.finish();
     return r.gesture;
   }
 
