@@ -38,13 +38,15 @@ jobs:
           ZIP: ${{ steps.zip.outputs.path }}
           SIDE: ${{ steps.zip.outputs.sideload }}
         run: |
+          notes=".github/release-notes/$TAG.md"
+          # 既にあるリリースは、zip を差し替え、リリースノートを書き直す
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$ZIP" "$SIDE" --clobber
+            if [ -f "$notes" ]; then gh release edit "$TAG" --notes-file "$notes"; fi
             exit 0
           fi
           args=(--target "$GITHUB_SHA" --title "UbiUp $TAG")
           [ "$PRE" = "true" ] && args+=(--prerelease)
-          notes=".github/release-notes/$TAG.md"
           if [ -f "$notes" ]; then args+=(--notes-file "$notes"); else args+=(--generate-notes); fi
           # サイドロード（直接インストール）用と、ストア提出用の 2 つを添付する
           gh release create "$TAG" "$SIDE" "$ZIP" "${args[@]}"
